@@ -27,6 +27,7 @@ flowchart LR
 | `src/background.mjs` | Extension connection loop and trusted panel-message dispatch |
 | `src/controller.mjs` | Serialized operations, authorization, tab/frame lifecycle, and browser dispatch |
 | `src/policy.mjs` | Origin normalization, permission decisions, expiring grants, and ticket invalidation |
+| `src/access-requests.mjs` | Missing capabilities, deduplication, expiry, and panel decisions for pending requests |
 | `src/page-operation.mjs` | Page observations, reference validation, and DOM interactions |
 | `src/advanced.mjs` | Browser features, bounded file transfers, screenshots, and network metadata |
 | `src/debugging.mjs`, `src/debug-page.mjs`, `src/console-page.mjs` | Fixed page instrumentation and bounded inspection/performance/console workflows |
@@ -34,17 +35,6 @@ flowchart LR
 | `scripts/` | Build, setup, diagnostics, packaging, and isolated browser fixtures |
 
 The shared contract is imported by the MCP server, broker, and extension so a request cannot gain acceptance solely by entering at a different boundary. Browser-facing helpers receive explicit dependencies rather than locating global runtime services.
-
-## Request flow
-
-1. The client submits a tool name and arguments through MCP.
-2. The MCP process validates the call and sends an authenticated RPC to the loopback broker.
-3. The native host polls the broker and forwards one correlated request over Firefox native messaging.
-4. The controller serializes work, obtains capability tickets, and chooses the appropriate browser or page operation.
-5. A page operation runs in the selected document. The controller verifies policy and document state before returning observations.
-6. The broker routes the response to the original caller, and the MCP process formats structured text or image content.
-
-The broker does not retry a delivered action. An uncertain completion remains visible to the client rather than being turned into a duplicate action.
 
 ## Page execution worlds
 
@@ -65,7 +55,3 @@ The extension profile owns authorization; the broker owns RPC delivery; the docu
 The source is JavaScript modules. esbuild bundles the extension background/panel and the Node MCP/broker/native-host entry points. Packaging includes those outputs and the source/documentation needed to review or rebuild them, along with generated third-party license notices. The packager verifies selected archive entries and excludes local state.
 
 The extension and local runtime are installed separately. The runtime package contains compiled bundles and setup helpers so users can register the bridge without installing development dependencies. Source archives support reproducible builds; generated checksums identify the exact packaged files.
-
-## Agent guidance
-
-The root [`AGENTS.md`](../AGENTS.md) keeps always-needed rules short and points to this architecture and the specification only for relevant changes. Build/test commands, review constraints, and directory guidance follow OpenAI's [project instructions guidance](https://learn.chatgpt.com/docs/agent-configuration/agents-md). Runtime cross-tool guidance is provided separately through MCP server instructions, following [OpenAI's MCP guidance](https://developers.openai.com/codex/mcp#supported-mcp-features).

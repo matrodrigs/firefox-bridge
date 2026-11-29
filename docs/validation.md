@@ -1,24 +1,36 @@
-# Validation — 0.1.0
+# Validation
 
-The local checks below cover the Fox Bridge 0.1.0 extension and the matching Firefox Bridge runtime package.
+## Development audit, 2026-11-29
 
-Latest local validation date: **2026-11-09**. Host: **Windows**, **Node.js 24.15.0**, **Firefox 159.0.1**. Tests ran in the intended Windows user environment, using isolated browser profiles and synthetic loopback pages.
+The working tree was reviewed against the behavioral specification across the MCP catalog, extension panel, page and frame operations, debugging, file transfers, native messaging, broker recovery, and packaging. Validation used Windows, Node.js 24.15.0, and Firefox 161.0 with isolated profiles and synthetic sites.
 
-## Recorded checks
+| Observed problem | Verified behavior after the change |
+| --- | --- |
+| Reading a long page dropped text or retained an entire normalized text node between calls. | Successive chunks reconstruct a single two-million-character text node with bounded fragments. A DOM mutation releases the pending cursor. |
+| Control searches missed later controls or text beyond the displayed label and value. | Focused search finds and activates a control past the first 500. The MCP/native-host test finds a long field value by its suffix and rejects an absence wait for a suffix in a control name. |
+| A missing item in a truncated snapshot could satisfy an absence wait. | The wait reports incomplete coverage when the relevant text or control list is truncated. |
+| The page text contained only the title of a canvas chart. | The MCP returned a PNG. Decoding its pixels verified the colors and relative bar heights. The server and tool descriptions tell clients when to use this visual observation. |
+| Overlapping requests could disappear after a partial grant or linger after a covering grant. | The panel keeps the request ID and keyboard focus as the missing capabilities change. A covering one-use grant clears redundant prompts and remains available for the operation. Closed-panel expiry frees pending slots. |
+| Releasing control during window selection could still open a tab. | A release before creation leaves the window alone. A release after creation returns the surviving tab ID. |
+| The plugin installer registered a whole checkout as a recursive cache source. | The Windows Codex CLI installed exactly four runtime files in an isolated personal marketplace. Reruns repaired extra cached files and updated a changed bundle of the same version. |
+| References could survive handoff to manual control. | A real document rejects its previous reference after release. A new observation allows the next authorized interaction. |
+| Missing RPC responses and unavailable resource discovery gave the client ambiguous recovery information. | Discovery reports the connection error. A lost response returns `OUTCOME_UNKNOWN`. Shutdown identifies undelivered requests. |
+
+`npm run check` passed the build, syntax checks, ESLint, Knip, and 105 tests. Extension lint reported zero errors, warnings, or notices. The dependency audit on this date reported zero known advisories.
+
+`npm run test:firefox` passed 44 checks across five workflows, including 13 through the MCP/native-host path. With a foreground tab selected, the client opened background tabs, filled and clicked a control, navigated, and captured the background chart. Firefox still reported the foreground tab as selected, with its original URL, heading, and field value.
+
+One intermediate browser run stopped when web-ext could not connect to the advanced fixture's Firefox debug port on loopback. The next full run passed all five workflows.
+
+All four distribution checksums from the development packager matched. The Windows Codex CLI installed the packaged plugin from outside an isolated user profile. A clean build from the source archive reproduced the five extension and runtime bundles byte for byte. The development package uses protocol 3. The signed distribution and its historical validation are recorded below.
+
+## Release 0.1.0
+
+Release validation ran on **2026-11-09** using **Windows**, **Node.js 24.15.0**, and **Firefox 159.0.1**, with isolated profiles and synthetic sites.
 
 The completed `npm run check` gate passed: build, syntax checks for 45 JavaScript modules, ESLint, Knip, and **87 tests**. Extension validation reported zero errors, warnings, or notices. The complete `npm run test:firefox` gate passed **39 checks** across five isolated Firefox workflows (9 core, 8 advanced, 8 MCP/native messaging, 8 interaction, 6 debugging).
 
-The production dependency audit reported zero known vulnerabilities after updating compatible transitive dependencies. The full development tree still reports seven advisories in the ESLint/minimatch and web-ext/addons-linter/deepmerge chains (four moderate, three low). These tools process the local checkout during development; they are not bundled as runtime dependencies. Forced major-version downgrades proposed by npm were not applied. Recheck with `npm audit` when updating the toolchain.
-
-## Browser verification
-
-The local Firefox fixtures passed for:
-
-- Page reading, sensitive-value omission, filling, clicking, PNG capture, access denial, redirect blocking, and revocation. The blocked destination received no requests in the core fixture.
-- Frames, screenshot coordinates, panel-confirmed uploads, downloads inside the isolated test directory, native tab groups, network metadata, context, and HTML5 captions.
-- The complete MCP → broker → native host → extension path, including tool/resource discovery and automatic reconnection after a broker restart. This path required no copied key or manual reconnect.
-- Open shadow roots, actionability and overlay handling, native field setters, synthetic pointer/key behavior, and stale-target rejection.
-- Console/errors, element inspection, performance entries, network timing, and debug authorization/lifecycle boundaries.
+At release time, `npm audit` reported zero production advisories and seven development advisories (four moderate, three low) in the ESLint and web-ext dependency trees.
 
 The panel was inspected at narrow and wide widths in light and dark themes, including long origins, pending requests, and connection errors. The reviewed layouts had no horizontal overflow. Behavioral tests cover control focus and file-selection preservation during refresh.
 
@@ -26,9 +38,9 @@ Packaging generated the extension, local runtime, development and source archive
 
 Raw local reports and screenshots are stored under `test-artifacts/firefox-bridge-validation/` and excluded from packages. An [earlier CI run](https://github.com/matrodrigs/firefox-bridge/actions/runs/42014742753) passed on Windows and Ubuntu with Node 22/24 and ran Firefox integration workflows on Ubuntu. That run predates the extension name and runtime packaging changes tested locally here.
 
-## Distribution verification
+### Signed distribution
 
-[Fox Bridge 0.1.0](https://addons.mozilla.org/firefox/addon/fox-bridge/) is publicly available on Firefox Add-ons. The downloaded XPI matched the SHA-256 published by the store: `c3555d14884a12d244335369e39f8f8bccbf3c63bafd49da2287745fad52ce67`. Its application files match the local build; only the manifest's JSON formatting differs.
+The signed [Fox Bridge 0.1.0](https://addons.mozilla.org/firefox/addon/fox-bridge/) XPI matched the store's SHA-256 (`c3555d14884a12d244335369e39f8f8bccbf3c63bafd49da2287745fad52ce67`). Its application files matched the **0.1.0 release build** apart from manifest JSON formatting.
 
 Eight additional checks passed in a fresh profile of standard Firefox with signature enforcement enabled. Firefox rejected the unsigned package, permanently installed the approved XPI, and recorded it as active and signed. The unmodified extension connected through native messaging, exposed 32 MCP tools, and answered status requests both before and after restarting Firefox. The profile started paused as intended. The test used an isolated runtime directory and port; it did not change the user's Firefox profile or native-host registration.
 
@@ -41,4 +53,3 @@ Release packaging preserves the approved XPI unchanged and publishes checksums f
 - Synthetic input cannot satisfy every trusted-event requirement. The debug tools do not provide CDP, breakpoints, arbitrary evaluation, or complete DevTools parity.
 - Visual checks and automated behavior tests do not establish full screen-reader or accessibility certification.
 - Permanent signed installation and restart recovery were verified in an isolated Windows profile. Other operating systems and existing user profiles were not covered by that installation check.
-- The tests do not claim that the extension is installed in the user's normal Firefox profile or that personal tabs were exercised.

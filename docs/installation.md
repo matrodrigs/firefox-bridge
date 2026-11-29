@@ -1,6 +1,6 @@
 # Installation
 
-Firefox Bridge has two parts: the **Fox Bridge** extension and a local bridge that connects it to your MCP client. Install the bridge once; Firefox starts it automatically when needed.
+Install the **Fox Bridge** extension and the local runtime from the same release. Firefox starts the registered runtime when needed.
 
 ## Requirements
 
@@ -9,34 +9,26 @@ Firefox Bridge has two parts: the **Fox Bridge** extension and a local bridge th
 - A client supporting local MCP `stdio` servers.
 - Codex CLI for the Windows Codex installation helper.
 
-Windows has direct host validation and Linux has Ubuntu CI coverage. macOS registration remains untested. Browser integration tests use an isolated Firefox profile.
-
 ## Install the extension
 
-Install [Fox Bridge from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/fox-bridge/). Firefox handles extension updates automatically. You can also download the XPI from the [GitHub release](https://github.com/matrodrigs/firefox-bridge/releases/latest), open `about:addons`, choose the gear menu, then **Install Add-on From File**.
-
-The extension cannot install the local bridge on your computer. Complete the following setup before connecting an assistant.
+Install [Fox Bridge from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/fox-bridge/). To install a specific release, download its signed XPI, open `about:addons`, and choose **Install Add-on From File** in the gear menu.
 
 ## Set up the local bridge
 
-1. Download the [local bridge package](https://github.com/matrodrigs/firefox-bridge/releases/latest/download/Firefox-Bridge-0.1.0.zip) and extract it to a permanent folder inside your user profile.
-2. On Windows, run `setup.cmd`. On Linux or macOS, run `node scripts/setup.mjs` from the extracted folder.
+1. Download `Firefox-Bridge-<version>.zip` from the [release matching the extension](https://github.com/matrodrigs/firefox-bridge/releases) and extract it to a permanent folder. Use a folder inside your user profile for the released 0.1.0 Windows Codex helper.
+2. For Codex on Windows, run `install-codex.cmd` to register both the native host and the plugin. For a plain MCP registration on Windows, run `setup.cmd`. On Linux or macOS, run `node scripts/setup.mjs` from the extracted folder.
 3. Open **Fox Bridge** in the Firefox toolbar, or use `Ctrl+Shift+Y` for its sidebar.
 4. Enable access and review the site permissions.
 
-The package includes compiled code; you do not need to clone the repository, build the project, or install npm dependencies. For Codex on Windows, `install-codex.cmd` combines bridge setup and client registration, so you can use it instead of `setup.cmd`.
-
-Setup registers a native messaging host for the current user, restricted to the extension identifier. It uses your installed Node executable and the extracted folder. Keep that folder in place. The extension connects automatically and manages its local credential internally; there is no key to copy.
-
-The distributed configuration allows browsing on all HTTP/HTTPS sites. Choose the ask-per-site default if you prefer individual grants. Existing profile settings take precedence over the bundled default. Downloads, uploads, and debugging still require separate decisions.
+The runtime ZIP contains the compiled bridge. For a build from this checkout, follow [Contributing](../CONTRIBUTING.md) and load the extension built from the same source. Development and release builds can have different protocol versions even when their displayed version matches.
 
 ## Connect a client
 
 ### Codex on Windows
 
-Run `install-codex.cmd` from the extracted bridge folder inside your Windows user profile. It registers the native host, stages the plugin in a sibling `firefox-bridge-plugin` folder, and registers it with the personal Codex marketplace. Keep both folders in place.
+After running `install-codex.cmd`, select **Firefox Bridge** in Codex. If the tools do not appear in an existing chat, open a new chat. If the installer cannot find Codex CLI, set `CODEX_CLI_PATH` to its executable path.
 
-The helper preserves unrelated plugins and rejects a conflicting source already registered under the same name. If Codex CLI is outside `PATH`, set `CODEX_CLI_PATH` to its executable. After installation, select **Firefox Bridge** in Codex; open a new chat if the previous tool catalog is still loaded.
+The development helper can run from a checkout or extracted build outside the user profile. It registers a copy of `plugin.json`, `mcp.json`, `dist/mcp.cjs`, and `dist/broker.cjs` under `%USERPROFILE%/.agents/plugins/firefox-bridge-builds/<hash>/`. Rerunning it reuses a matching build and refreshes a same-version plugin cache containing outdated or extra files. The Firefox native host still uses the permanent installation folder.
 
 For a plain MCP registration instead of the plugin, run:
 
@@ -44,7 +36,7 @@ For a plain MCP registration instead of the plugin, run:
 codex mcp add firefox-bridge -- node "C:\path\to\firefox-bridge\dist\mcp.cjs"
 ```
 
-Use one registration method to avoid duplicate tools. The plugin includes the same local server; it does not require an OpenAI API key. Client configuration follows [Codex MCP support](https://developers.openai.com/codex/mcp).
+Choose one registration method. Both expose the same tools.
 
 ### Other MCP clients
 
@@ -61,7 +53,7 @@ Configure a local process using an absolute path:
 }
 ```
 
-Use the corresponding absolute path on your operating system. The server reserves stdout for MCP messages. No hosted service, public endpoint, or tunnel is needed.
+Replace the example path with the absolute path on your computer.
 
 ## Verify readiness
 

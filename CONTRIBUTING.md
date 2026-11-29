@@ -2,7 +2,7 @@
 
 ## Setup and quality gate
 
-Use Node.js 22 or later and Firefox 142 or later. Prepare a development checkout:
+Use Firefox 142 or later. For the development tools pinned in the lockfile, use Node.js 22.22.2+ on the 22.x line, 24.15.0+ on the 24.x line, or 26+. The packaged runtime requires Node.js 22+. Prepare a checkout with these commands.
 
 ```sh
 git clone https://github.com/matrodrigs/firefox-bridge.git
@@ -12,7 +12,9 @@ npm run build
 npm run setup
 ```
 
-In Firefox, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `extension/manifest.json`. Open the extension panel and enable access. Temporary installation lasts until Firefox restarts; reload the extension after rebuilding it. Connect your client using the [installation guide](docs/installation.md#connect-a-client).
+In Firefox, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `extension/manifest.json`. Open the extension panel and enable access. Temporary installation lasts until Firefox restarts. Reload the extension after rebuilding it.
+
+On Windows, run `install-codex.cmd` from the built checkout to install the plugin. The helper stages the two plugin manifests and the compiled MCP and broker bundles in the personal marketplace. For a [plain MCP registration](docs/installation.md#codex-on-windows), point the client at this checkout's `dist/mcp.cjs`.
 
 Run the quality gates before submitting changes:
 
@@ -25,7 +27,7 @@ npm run test:firefox
 
 Use `FIREFOX_BINARY` to select an installed Firefox executable. Tests use temporary profiles, synthetic pages served on loopback, and their own runtime state. Reports and logs go to `test-artifacts/firefox-bridge-validation/`. Never point fixtures at a personal profile or real account data. The [validation record](docs/validation.md) states the environment and limits of the release checks.
 
-For a focused iteration, run the relevant Node test file with `node --test test/<name>.test.mjs`, then complete the shared gates before submitting behavior changes. Record unavailable tests and the actual host/runtime versions rather than inferring compatibility from another environment.
+For a focused change, run `node --test test/<name>.test.mjs`. Build first if the test loads a generated bundle.
 
 ## Scope and design
 
@@ -50,10 +52,9 @@ Keep runtime credentials, private URLs, page contents, screenshots, console outp
 1. Update the version metadata together in `package.json`, the lockfile, `plugin.json`, `extension/manifest.json`, and `src/version.mjs`. Bump the internal protocol version for incompatible transport changes.
 2. Run both quality gates on the intended host. Record actual results; older reports do not establish validation for a new build.
 3. Review `CHANGELOG.md`, installation instructions, tool catalog, and limitations against the implementation.
-4. Run `npm run package`. Inspect the generated extension and local bridge archives, source archive, and checksums under `artifacts/`.
-5. Inspect the archive inventory for local paths, runtime keys, profiles, debug captures, logs, test fixtures, and unexpected generated files. Source test scripts may be included; test run data must not be.
-6. Extract the source archive into a fresh directory, run `npm ci` and `npm run build`, and compare the rebuilt extension files with the packaged files.
+4. Run `npm run package`. Inspect the archives and checksums under `artifacts/`. Exclude runtime keys, profiles, captured data, logs, and machine-specific paths. Source test scripts belong in the source archive.
+5. Extract the source archive into a fresh directory, run `npm ci` and `npm run build`, and compare the rebuilt extension files with the packaged files.
 
 For a release, run `npm run package -- --signed-xpi <path>` with the verified distribution XPI. The command preserves that file's bytes, checks its application files against the build, and generates checksums for the extension, runtime, and source downloads. Signature metadata alone does not establish trust; verify installation in standard Firefox before publishing.
 
-When updating a development checkout, run `npm ci`, `npm run build`, and `npm run setup`; rerun `install-codex.cmd` if using the plugin. Extension and runtime versions must match.
+When updating a checkout, run `npm ci`, `npm run build`, and `npm run setup`. Reload the temporary extension and restart the MCP client so both use the rebuilt code.

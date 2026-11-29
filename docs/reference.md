@@ -2,14 +2,14 @@
 
 ## MCP tools
 
-The server exposes 32 tools. The authoritative input schemas and descriptions are in [`src/contract.mjs`](../src/contract.mjs), and clients receive them through MCP tool discovery. Optional `frameId` selects a document within an authorized tab; omitted means the top document.
+This reference describes the development checkout. MCP tool discovery returns the schemas supported by the installed build. Use `tabId` to target an authorized tab, including a background tab. Optional `frameId` selects a frame within it. Omitting `frameId` selects the top document.
 
 | Tool | Purpose |
 | --- | --- |
 | `firefox_status` | Connection, enabled state, and available capabilities |
 | `firefox_request_access` | Submit an exact-origin permission request to the panel |
 | `firefox_list_tabs` | List tabs with permanent read access |
-| `firefox_open_tab` | Open an authorized HTTP/HTTPS URL |
+| `firefox_open_tab` | Open an authorized HTTP/HTTPS URL. Set `active: false` to keep the current tab selected. The default is `true`. |
 | `firefox_navigate` | Navigate an authorized tab to an authorized destination |
 | `firefox_read_page` | Read visible text and interactive elements with current references |
 | `firefox_find` | Find observed controls by text, label, value, or role |
@@ -41,6 +41,8 @@ The server exposes 32 tools. The authoritative input schemas and descriptions ar
 
 Authorized tabs are also exposed as MCP resources at `firefox://tab/<tabId>`. Reading a resource performs the same authorized page observation; the resource does not grant additional access or register a native `@Firefox` browser mention.
 
+Tool discovery works before the broker connects. Resource discovery returns an error with the bridge code in its data when access is paused or Firefox is disconnected. An empty successful list means there are no tabs with persistent read access.
+
 ## Permissions
 
 Rules apply to exact origins: scheme, host, and port. `https://example.com`, `http://example.com`, and `https://example.com:8443` are different origins.
@@ -56,17 +58,31 @@ The global browsing default is `allow` in `extension/user-defaults.json`; access
 
 Panel decisions can allow a capability permanently, block it, ask again, or inherit the default. A one-operation grant expires after five minutes and is consumed by the matching operation. Continuous console and network sessions require permanent read and debug grants.
 
+`firefox_request_access` returns `already_allowed` with the grant scope (`persistent` or `once`) and the extension's enabled state when the requested permissions already exist. Otherwise it returns `pending_user`, the missing capabilities, request ID and expiry time. Equivalent requests reuse the same ID for ten minutes. An explicit block returns `SITE_BLOCKED`. Checking existing access preserves one-use grants. The panel displays the requested actions and the assistant's reason.
+
+A partial approval keeps the request ID and updates the remaining permissions in the panel. A single unspent one-operation grant that covers an overlapping request clears that prompt. The next matching operation consumes the grant.
+
+`firefox_status.optionalPermissions` reports Firefox's current bookmarks, history, downloads, and tab group grants. Site authorization is checked separately. `approvedSites` counts origins with an explicit allow rule.
+
 Bookmarks, history, downloads, and tab groups also require optional Firefox permissions enabled in the panel's browser capabilities section. Group operations require every member tab to be authorized. History search covers the last 30 days and returns at most 100 matching records.
 
 ## Observations and interactions
 
-`firefox_read_page` returns bounded visible text, element metadata, `snapshotId`, and references. The default text limit is 20,000 characters; callers can request 1,000–50,000. At most 500 interactive elements are returned. Sensitive field values are omitted.
+`firefox_read_page` returns bounded visible text, element metadata, `snapshotId`, and references. The default text limit is 20,000 characters per call. Callers can request 1,000–50,000. At most 500 interactive elements are returned. Sensitive field values are omitted. Pass `nextCursor` as `cursor` on the same tab and frame to continue reading text. Continuations keep the first snapshot's references and omit repeated element metadata. A DOM mutation, new snapshot, URL change, or tab release expires the cursor. A null cursor with `truncated: true` indicates the traversal limit.
 
-References belong to that document's latest observation. A new read replaces the earlier references; interaction tools invalidate them after acting. Removed, hidden, disabled, changed, or otherwise unfit targets are rejected. Unrelated page changes do not alone invalidate a referenced target. Read again after an action or a stale-observation error.
+`firefox_find` searches the full observed label, role and non-sensitive value before applying `maxResults` (default 50, range 1–500). It can reach controls beyond the first 500. Displayed labels contain up to 300 characters and values up to 1,000, so a matching suffix may fall outside the preview. The result includes fresh references and sets `truncatedElements` when the scan or result limit leaves controls unreported.
+
+Starting a fresh read, find, or wait replaces the document's previous references. Text continuations preserve them. A referenced action checks the target again and rejects a removed, hidden, disabled, or changed element. Read again after acting.
 
 Observations traverse open shadow roots and include native/explicit roles, accessible labels, checked/readonly/disabled state, and viewport metadata. Clicks scroll the target into view, wait briefly for stable geometry, test multiple points for occlusion, and recheck after pointer handlers before activating the target. Filling uses native value setters and input events for framework compatibility; contenteditable text is inserted literally. Enter and Space activate supported native controls, and Tab advances focus; other supported keys dispatch synthetic events without promising native editing behavior.
 
-`firefox_wait` requires `text`, `role`, or both; `state` is `present` by default or `absent`. Text matching is case-insensitive and matches visible text/element labels; role matching is exact. `timeoutMs` is bounded to 10,000. A successful wait returns a new snapshot and matching elements. It does not repeat actions while waiting, and navigation invalidates the wait.
+`firefox_wait` requires `text`, `role`, or both. The default `state` is `present`. Text matching is case-insensitive. When both are supplied, the observed control must have the exact role and its full label must contain the text. A successful wait returns a fresh snapshot and matching elements. If the snapshot's text or element limits prevent a conclusion, the deadline (up to 10 seconds) returns `OBSERVATION_INCOMPLETE`.
+
+Navigation or releasing control from the extension panel can interrupt an in-progress wait. MCP calls are serialized. A `firefox_release_tab` sent through MCP takes effect when it reaches the front of the queue.
+
+If `firefox_open_tab` returns `TAB_CREATED_NAVIGATION_FAILED`, Firefox already created a tab. Inspect the reported `tabId` before retrying. The error includes the underlying `causeCode`, such as `TAB_RELEASED` or `AUTHORIZATION_CHANGED`. If Firefox fails to confirm creation, the tool returns `ACTION_OUTCOME_UNCERTAIN` and asks the caller to inspect the window.
+
+`firefox_screenshot` returns the visible page as an MCP image block (`image/png`). A vision-capable client can analyze canvas drawings, icons, images, and layout directly. The accompanying metadata includes the tab ID, URL, trust marker, image width and height, and `screenshotId`. To see another part of the page, scroll and capture again.
 
 Screenshots use image pixel coordinates. `firefox_point` converts them to viewport CSS coordinates and requires the associated `screenshotId`. A capture is valid for at most 60 seconds, for one coordinate operation, and only while its recorded document, mutation count, viewport, scroll position, and permissions remain valid. Coordinate tools do not automatically cross iframe boundaries.
 
@@ -108,6 +124,8 @@ This is session metadata observation through Firefox's web request API, not a fu
 
 **Uploads:** up to 10 files and 5 MiB total per request. The agent identifies an observed file input; the user chooses files and confirms attachment in the panel. Confirmation authorizes that transfer. Existing upload blocks remain effective. Requests expire after five minutes. The source document and reference must still match. The site may upload a file immediately after attachment.
 
+Expired uploads free a pending slot even while the panel is closed. Status lookup reports `expired` and retains the 50 most recently created terminal requests. Older evicted IDs return `REQUEST_MISSING`.
+
 **Downloads:** direct HTTP/HTTPS GET, no redirects, up to 20 MiB. The filename must be a simple safe filename. A save dialog is shown unless explicitly disabled. Existing files are not overwritten; Firefox uniquifies conflicts. Only bridge-created downloads in the current extension session can be managed. The bridge does not execute downloaded files.
 
 ## Configuration and stored data
@@ -130,7 +148,9 @@ The audit retains at most 200 operation records containing time, operation, orig
 
 ## Recovery
 
-Errors are structured tool failures. Authorization or observation failures require a new decision/read; an ordinary retry does not grant access. `REQUEST_TIMEOUT` means a request expired before execution, including while queued. `REQUEST_CANCELLED` means its native connection closed while it was queued. `OUTCOME_UNKNOWN` means delivery occurred and the external effect may already exist.
+Errors are structured tool failures. Authorization and observation errors identify the permission or observation to refresh. `REQUEST_TIMEOUT` means the request expired before execution. `REQUEST_CANCELLED` means the broker or native connection stopped while the request was queued. `OUTCOME_UNKNOWN` means the request was delivered or its response was lost, and the effect may already exist. Inspect the resulting state before sending another mutation.
+
+This checkout uses protocol 3. Rebuild and load the matching extension and runtime together.
 
 `ACTION_OUTCOME_UNCERTAIN` reports a failed mutating injection or final verification: page handlers may already have produced effects. This conservative result can also cover a failure inside injected preconditions. Inspect state before repeating a mutating tool. `VERSION_MISMATCH` requires matching extension, broker, native host, and MCP client versions; restart an old client after updating.
 

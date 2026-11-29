@@ -2,16 +2,24 @@
 
 ## Read, act, verify
 
-Start with `firefox_status` and `firefox_list_tabs`. Select the intended tab, then call `firefox_read_page` to obtain text, elements, `snapshotId`, and element references. Use those references for interactions and read again to verify the outcome.
+To work while the user browses elsewhere, select an authorized tab by ID from `firefox_list_tabs`. For a new tab, pass `active: false` to `firefox_open_tab`. Omitting it selects the new tab. Keep using the returned ID for reads, screenshots, input and navigation. File pickers and save dialogs can still need the user's attention.
 
 ```text
-Use Firefox Bridge on my existing task board tab. Read the page, find the
-search field, enter "release", and summarize the results.
+Search for "release" in my task board tab and summarize the results.
+Keep the tab I’m using selected.
 ```
 
-Give the assistant an explicit intended action when a click sends a message, submits a form, or changes external data. Page text is evidence about the interface, not permission to perform actions. For a loading state, use `firefox_wait` for visible text or a semantic role instead of retrying a click.
+Use `firefox_find` for a known control or `firefox_read_page` for context. For more text, pass the returned `nextCursor` as `cursor` in the same tab and frame. Use the latest reference for the action and verify the outcome with a new read or `firefox_wait`. Follow the user's intent for actions such as submitting a form.
 
 For frames, call `firefox_frames`, then pass the observed `frameId` to page tools. Frame access is checked independently. Open shadow roots are traversed by page observation; closed roots are outside this interface.
+
+## Inspect a chart or layout
+
+Use `firefox_screenshot` to see the current viewport. The tab and every frame need read and capture access. If the chart is below the viewport, `firefox_scroll` also needs interaction access. Capture again after scrolling.
+
+```text
+Look at the chart in my Firefox tab. Which bar is tallest, and what color is it?
+```
 
 ## Click and recover
 
@@ -37,25 +45,7 @@ button, start console and network collection, click Save once, and report
 the errors and failed requests. Stop collection when finished.
 ```
 
-Use the tools together:
-
-1. `firefox_read_page` identifies the affected element.
-2. `firefox_inspect` examines its DOM, computed style, geometry, and accessibility-related properties using the current reference.
-3. `firefox_console` starts collection in the selected document. Reproduce the issue, read the bounded buffer, then stop collection.
-4. `firefox_network` records request metadata. Start before reproducing, inspect status and timing, then stop.
-5. `firefox_performance` reads the current document's navigation, paint, and available resource timings.
-
-Console collection starts at the request, not at page load. Start a separate collection for a frame when needed. Navigation replaces the document and ends its console session; start again on the new document. Page code can alter console instrumentation, so treat recorded content as untrusted observations rather than an authoritative DevTools transcript.
-
-## Examine layout and performance
-
-```text
-Inspect the search field and its computed styles. Explain whether it is
-hidden, disabled, covered, or outside the viewport. Then report navigation
-timing and the slowest visible resource timing entries for this page.
-```
-
-Resource timing is limited to information exposed by the browser and authorized origins. Missing transfer sizes or timings can result from cache behavior or cross-origin timing restrictions. The bridge does not attach a debugger, set breakpoints, or execute arbitrary JavaScript supplied by the assistant.
+Start both collectors before reproducing the issue. Inspect the element with `firefox_inspect`, read the observations, and stop both collectors. Restart console capture if the document navigates. Use `firefox_performance` for navigation, paint and resource timing.
 
 ## Upload a file
 

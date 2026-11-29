@@ -8,7 +8,7 @@ If private reporting is unavailable, open an issue requesting a private contact 
 
 ## Supported versions
 
-The first release, 0.1.0, is being prepared. Security fixes currently target `main`; after publication they will target the latest release and `main`.
+Security fixes target `main` and the latest published release. See the [release history](https://github.com/matrodrigs/firefox-bridge/releases).
 
 ## Trust boundaries
 
@@ -19,4 +19,4 @@ The first release, 0.1.0, is being prepared. Security fixes currently target `ma
 - Debug grants can expose text logged by a site. Metadata filtering does not guarantee that console messages are free of secrets.
 - Loopback and per-origin checks are not a sandbox against malware already running under the same operating-system account or a compromised browser/client.
 
-The [behavioral specification](docs/spec.md) defines the authorization and data-handling contracts. There is no claim of independent security certification or universal protection from malicious page behavior.
+The [behavioral specification](docs/spec.md) defines the authorization and data-handling contracts.
