@@ -58,6 +58,66 @@ test('remote tools cannot change policy or evaluate JavaScript', async () => {
   for (const name of ['ui', 'evaluate', 'firefox_set_permissions']) await assert.rejects(c.call(name, {}));
   await assert.rejects(c.call('firefox_read_page', { tabId: 1, javascript: 'bad' }));
 });
+
+test('access requests ask only for missing grants, deduplicate and preserve one-use decisions', async () => {
+  const { c, browser } = await setup();
+  browser.permissions.contains = async ({ permissions }) => permissions.includes('history');
+  const status = await c.call('firefox_status', {});
+  assert.deepEqual(status.optionalPermissions, { bookmarks: false, history: true, downloads: false, tabGroups: false });
+  const request = capabilities => c.call('firefox_request_access', { url: 'https://allowed.test/page', capabilities, reason: 'Use the selected field' });
+  assert.equal((await request(['read'])).scope, 'persistent');
+  const pending = await request(['capture', 'read', 'interact']);
+  assert.deepEqual(pending.capabilities, ['interact', 'capture']);
+  assert.equal((await request(['interact', 'capture'])).requestId, pending.requestId);
+  await c.ui({ action: 'decision', requestId: pending.requestId, decision: 'once' });
+  assert.equal((await request(['read', 'interact'])).scope, 'once');
+  await c.call('firefox_click', { tabId: 1, snapshotId: 'observed', ref: 'e1' });
+  assert.equal((await request(['read', 'interact'])).status, 'pending_user');
+  await c.ui({ action: 'decision', origin: 'https://allowed.test', capabilities: ['capture'], decision: 'block' });
+  await assert.rejects(request(['read', 'capture']), { code: 'SITE_BLOCKED' });
+});
+
+test('expired permission requests cannot be approved or fill the queue with the panel closed', async t => {
+  const { c } = await setup();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const request = i => c.call('firefox_request_access', { url: `https://site${i}.test`, capabilities: ['read'], reason: 'Read' });
+  const first = await request(0);
+  for (let i = 1; i < 20; i++) await request(i);
+  t.mock.timers.tick(600000);
+  await assert.rejects(c.ui({ action: 'decision', requestId: first.requestId, decision: 'allow' }), { code: 'REQUEST_EXPIRED' });
+  assert.equal((await c.call('firefox_status', {})).pendingRequests, 0);
+  assert.notEqual((await request(0)).requestId, first.requestId);
+});
+
+test('overlapping permission requests keep their remaining scope and share an unspent covering grant', async () => {
+  const { c, browser } = await setup();
+  const origin = 'https://private.test';
+  let badge;
+  browser.browserAction.setBadgeText = async ({ text }) => { badge = text; };
+  const request = capabilities => c.call('firefox_request_access', { url: origin, capabilities, reason: 'Inspect the selected page' });
+  const narrow = await request(['read']);
+  const broad = await request(['debug', 'read']);
+  await c.ui({ action: 'decision', requestId: narrow.requestId, decision: 'allow' });
+  const [remaining] = (await c.ui({ action: 'state' })).pending;
+  assert.equal(badge, '1');
+  assert.deepEqual(remaining.capabilities, ['debug']);
+  assert.equal(remaining.id, broad.requestId);
+  assert.equal(remaining.reason, 'Inspect the selected page');
+  assert.equal((await request(['debug'])).requestId, remaining.id);
+  await c.ui({ action: 'decision', origin, capabilities: ['read'], decision: 'ask' });
+  await assert.rejects(c.ui({ action: 'decision', requestId: broad.requestId, capabilities: ['debug'], decision: 'once' }), { code: 'REQUEST_CHANGED' });
+  const secondNarrow = await request(['read']);
+  assert.equal(badge, '2');
+  await c.ui({ action: 'decision', requestId: broad.requestId, decision: 'once' });
+  assert.equal(badge, '');
+  assert.equal((await c.call('firefox_status', {})).pendingRequests, 0);
+  await assert.rejects(c.ui({ action: 'decision', requestId: secondNarrow.requestId, decision: 'allow' }), { code: 'REQUEST_EXPIRED' });
+  assert.equal((await request(['read', 'debug'])).scope, 'once');
+  await c.call('firefox_read_page', { tabId: 2 });
+  assert.equal((await request(['read'])).status, 'pending_user');
+  await c.ui({ action: 'decision', origin, capabilities: ['read'], decision: 'block' });
+  assert.equal(badge, '');
+});
 test('revoking access during a read discards its result', async () => {
   const { c, browser } = await setup();
   browser.scripting.executeScript = async () => { await c.ui({ action: 'revoke', origin: 'https://allowed.test' }); return [{ result: { secret: 'must not escape' } }]; };

@@ -1,8 +1,9 @@
-import { Policy, BridgeError, originOf, capabilitiesOf } from './policy.mjs';
+import { Policy, BridgeError, originOf } from './policy.mjs';
 import { validateCall, TOOLS } from './contract.mjs';
 import { pageOperation } from './page-operation.mjs';
 import { createAdvanced } from './advanced.mjs';
 import { createDebugging } from './debugging.mjs';
+import { createAccessRequests } from './access-requests.mjs';
 
 export function trustedUiSender(browser, sender) {
   return sender.id === browser.runtime.id && (sender.frameId === undefined || sender.frameId === 0) && sender.url === browser.runtime.getURL('panel.html');
@@ -13,7 +14,7 @@ export function createController(browser, { defaults = {} } = {}) {
   const managed = new Set();
   const navigationLeases = new Map();
   const topNavigations = new Map();
-  const pending = new Map();
+  const accessRequests = createAccessRequests(policy, text => browser.browserAction.setBadgeText({ text }));
   let audit = [];
   const revisions = new Map();
   let queue = Promise.resolve();
@@ -23,6 +24,9 @@ export function createController(browser, { defaults = {} } = {}) {
     audit = Array.isArray(stored.audit) ? stored.audit.slice(-200) : [];
   })();
   const savePolicy = () => browser.storage.local.set({ policy: policy.serialize() });
+  const optionalPermissions = async () => Object.fromEntries(await Promise.all(
+    ['bookmarks', 'history', 'downloads', 'tabGroups'].map(async permission => [permission, await browser.permissions.contains({ permissions: [permission] })])
+  ));
   const log = async (operation, origin, outcome, code) => {
     audit.push({ time: new Date().toISOString(), operation, origin: origin ?? null, outcome, code: code ?? null });
     audit = audit.slice(-200);
@@ -145,18 +149,10 @@ export function createController(browser, { defaults = {} } = {}) {
   async function dispatch(name, args) {
     await ready;
     validateCall(name, args);
-    if (name === 'firefox_status') return { extensionVersion: browser.runtime.getManifest().version, enabled: policy.enabled, defaultBrowse: policy.defaultBrowse, controlledTabs: managed.size, approvedSites: Object.keys(policy.rules).length, pendingRequests: pending.size, toolsAvailable: TOOLS.length };
-    if (name === 'firefox_request_access') {
-      const origin = originOf(args.url);
-      const capabilities = capabilitiesOf(args.capabilities);
-      const existing = [...pending.values()].find(x => x.origin === origin && JSON.stringify(x.capabilities) === JSON.stringify(capabilities));
-      if (existing) return { requestId: existing.id, status: 'pending_user', origin };
-      if (pending.size >= 20) throw new BridgeError('TOO_MANY_REQUESTS', 'Too many pending requests. Wait for the user.');
-      const item = { id: crypto.randomUUID(), origin, capabilities, reason: args.reason, created: Date.now() };
-      pending.set(item.id, item);
-      await browser.browserAction.setBadgeText({ text: String(pending.size) });
-      return { requestId: item.id, status: 'pending_user', origin, next: 'Open Fox Bridge in Firefox and review the request.' };
+    if (name === 'firefox_status') {
+      return { extensionVersion: browser.runtime.getManifest().version, enabled: policy.enabled, defaultBrowse: policy.defaultBrowse, controlledTabs: managed.size, approvedSites: Object.values(policy.rules).filter(rule => Object.values(rule).includes('allow')).length, pendingRequests: accessRequests.list().length, toolsAvailable: TOOLS.length, optionalPermissions: await optionalPermissions() };
     }
+    if (name === 'firefox_request_access') return accessRequests.request(args);
     if (name === 'firefox_console' && args.action === 'stop') return debugging.call(name, args);
     if (name === 'firefox_network' && args.action === 'stop') return advanced.call(name, args);
     if (!policy.enabled) throw new BridgeError('PAUSED', 'Enable access in the Fox Bridge panel.');
@@ -255,11 +251,10 @@ export function createController(browser, { defaults = {} } = {}) {
   async function ui(message) {
     await ready;
     if (message.action === 'state') {
-      for (const [id, item] of pending) if (Date.now() - item.created > 600000) pending.delete(id);
       const current = (await browser.tabs.query({ active: true, lastFocusedWindow: true }))[0];
       let currentOrigin = null;
       try { if (!current?.incognito) currentOrigin = originOf(current.url); } catch {}
-      return { policy: policy.serialize(), pending: [...pending.values()], uploads: advanced.pendingUploads(), audit: audit.slice(-30).reverse(), controlledTabs: managed.size, currentOrigin, extras: { bookmarks: await browser.permissions.contains({ permissions: ['bookmarks'] }), history: await browser.permissions.contains({ permissions: ['history'] }), downloads: await browser.permissions.contains({ permissions: ['downloads'] }), tabGroups: await browser.permissions.contains({ permissions: ['tabGroups'] }) } };
+      return { policy: policy.serialize(), pending: accessRequests.list(), uploads: advanced.pendingUploads(), audit: audit.slice(-30).reverse(), controlledTabs: managed.size, currentOrigin, extras: await optionalPermissions() };
     }
     if (message.action === 'pause') policy.pause();
     else if (message.action === 'resume') policy.resume();
@@ -268,17 +263,12 @@ export function createController(browser, { defaults = {} } = {}) {
     else if (message.action === 'upload_files') return advanced.uploadFromUser(message);
     else if (message.action === 'dismiss_upload') return advanced.dismissUpload(message.requestId);
     else if (message.action === 'revoke') { policy.revoke(message.origin); }
-    else if (message.action === 'decision') {
-      const item = message.requestId ? pending.get(message.requestId) : message;
-      if (!item) throw new BridgeError('REQUEST_EXPIRED', 'The request expired.');
-      if (message.decision === 'once') policy.grantOnce(item.origin, item.capabilities);
-      else policy.configure(item.origin, item.capabilities, message.decision);
-      if (message.requestId) pending.delete(message.requestId);
-    } else throw new BridgeError('INVALID_ACTION', 'Unknown panel action.');
+    else if (message.action === 'decision') accessRequests.decide(message);
+    else throw new BridgeError('INVALID_ACTION', 'Unknown panel action.');
     advanced.onPolicyChanged();
     await debugging.onPolicyChanged();
     await savePolicy();
-    await browser.browserAction.setBadgeText({ text: pending.size ? String(pending.size) : '' });
+    await accessRequests.refresh();
     return { ok: true };
   }
   return { call, ui, ready, policy, gateRequest, managed };

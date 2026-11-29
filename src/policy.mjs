@@ -18,11 +18,11 @@ export function originOf(value) {
   return url.origin;
 }
 
-export function capabilitiesOf(value) {
+function capabilitiesOf(value) {
   if (!Array.isArray(value) || !value.length || value.some(x => !CAPABILITIES.includes(x))) {
     throw new BridgeError('INVALID_CAPABILITIES', 'Choose a supported capability.');
   }
-  return [...new Set(value)];
+  return CAPABILITIES.filter(cap => value.includes(cap));
 }
 
 export class Policy {
@@ -63,7 +63,8 @@ export class Policy {
     if (!['allow', 'ask', 'block', 'inherit'].includes(decision)) throw new BridgeError('INVALID_DECISION', 'Invalid decision.');
     const rule = this.rules[origin] ?? {};
     for (const cap of capabilities) { if (decision === 'inherit') delete rule[cap]; else rule[cap] = decision; }
-    this.rules[origin] = rule;
+    if (Object.keys(rule).length) this.rules[origin] = rule;
+    else delete this.rules[origin];
     this.once = this.once.filter(x => x.origin !== origin);
     this.version++;
   }
@@ -94,17 +95,28 @@ export class Policy {
     return capabilities.every(cap => this.decision(origin, cap) === 'allow');
   }
 
-  authorize(origin, capabilities) {
+  access(origin, capabilities) {
     origin = originOf(origin);
     capabilities = capabilitiesOf(capabilities);
-    if (!this.enabled) throw new BridgeError('PAUSED', 'The extension is paused. Enable access in the Firefox panel.');
     if (capabilities.some(cap => this.rules[origin]?.[cap] === 'block')) {
       throw new BridgeError('SITE_BLOCKED', 'The user blocked this operation on this site.', { origin, capabilities });
     }
     const missing = capabilities.filter(cap => this.decision(origin, cap) !== 'allow');
-    const index = this.once.findIndex(x => x.origin === origin && x.expires > this.clock() && missing.every(cap => x.capabilities.includes(cap)));
-    if (missing.length && index < 0) throw new BridgeError('APPROVAL_REQUIRED', 'Authorize the site in the Firefox panel.', { origin, capabilities: missing });
-    if (missing.length) this.once.splice(index, 1);
+    this.once = this.once.filter(grant => grant.expires > this.clock());
+    const grant = missing.length ? this.once.find(item => item.origin === origin && missing.every(cap => item.capabilities.includes(cap))) : null;
+    return { origin, capabilities, missing, grant };
+  }
+
+  check(url, requested) {
+    if (!this.enabled) throw new BridgeError('PAUSED', 'The extension is paused. Enable access in the Firefox panel.');
+    const access = this.access(url, requested);
+    if (access.missing.length && !access.grant) throw new BridgeError('APPROVAL_REQUIRED', 'Authorize the site in the Firefox panel.', { origin: access.origin, capabilities: access.missing });
+    return access;
+  }
+
+  authorize(url, requested) {
+    const { origin, capabilities, grant } = this.check(url, requested);
+    if (grant) this.once.splice(this.once.indexOf(grant), 1);
     return { origin, capabilities, version: this.version, expires: this.clock() + 30_000 };
   }
 

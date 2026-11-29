@@ -1,7 +1,7 @@
 import { BROWSE } from './policy.mjs';
 
 const $ = selector => document.querySelector(selector);
-const labels = { read: 'Use this site', interact: 'Use this site', navigate: 'Use this site', capture: 'Use this site', download: 'Download files', upload: 'Attach files', debug: 'Debug this site' };
+const labels = { read: 'Read pages', interact: 'Interact with pages', navigate: 'Navigate', capture: 'Take screenshots', download: 'Download files', upload: 'Attach files', debug: 'Debug this site' };
 const names = { firefox_read_page: 'Read page', firefox_click: 'Click', firefox_fill: 'Fill field', firefox_select: 'Select option', firefox_key: 'Keyboard', firefox_scroll: 'Scroll', firefox_screenshot: 'Screenshot', firefox_open_tab: 'Open tab', firefox_navigate: 'Navigate', navigation: 'Navigate', firefox_list_tabs: 'List tabs', firefox_tab_action: 'Tab action', firefox_request_access: 'Request access', firefox_status: 'Status', firefox_release_tab: 'Release tab', firefox_history: 'History', firefox_bookmarks: 'Bookmarks', firefox_console: 'Console', firefox_network: 'Network', firefox_inspect: 'Inspect element', firefox_performance: 'Performance', firefox_wait: 'Wait for page', firefox_download: 'Download', firefox_upload: 'Upload', firefox_point: 'Pointer', firefox_frames: 'Frames', firefox_media: 'Media', firefox_tab_group: 'Tab groups' };
 const rendered = new Map();
 const busy = new WeakSet();
@@ -83,16 +83,20 @@ function renderPending() {
   const container = $('#pending-list');
   for (const row of [...container.children]) if (!state.pending.some(item => item.id === row.dataset.requestId)) row.remove();
   for (const item of state.pending) {
-    if ([...container.children].some(row => row.dataset.requestId === item.id)) continue;
-    const row = node('div', undefined, 'request-row');
-    row.dataset.requestId = item.id;
-    const capabilities = [...new Set(item.capabilities.map(capability => labels[capability]))].join(' · ');
-    const reason = node('p', item.reason, 'request-reason');
-    reason.setAttribute('aria-label', `Assistant's reason: ${item.reason}`);
-    row.append(node('div', item.origin, 'request-origin'), node('p', capabilities, 'request-capabilities'), reason);
-    const actions = node('div', undefined, 'request-actions');
-    for (const [decision, text, style] of [['once', 'Allow once', ''], ['allow', 'Always allow', 'secondary'], ['block', 'Block', 'danger']]) actions.append(button(text, style, () => send({ action: 'decision', requestId: item.id, decision }), `${text}: ${item.origin}; ${capabilities}`));
-    row.append(actions); container.append(row);
+    const capabilities = item.capabilities.map(capability => labels[capability]).join(' · ');
+    let row = [...container.children].find(row => row.dataset.requestId === item.id);
+    if (!row) {
+      row = node('div', undefined, 'request-row');
+      row.dataset.requestId = item.id;
+      const reason = node('p', `Assistant’s reason: ${item.reason}`, 'request-reason');
+      row.append(node('div', item.origin, 'request-origin'), node('p', undefined, 'request-capabilities'), reason);
+      const actions = node('div', undefined, 'request-actions');
+      for (const [decision, text, style] of [['once', 'Allow once', ''], ['allow', 'Always allow', 'secondary'], ['block', 'Block', 'danger']]) actions.append(button(text, style, () => send({ action: 'decision', requestId: item.id, capabilities: row.dataset.capabilities.split(','), decision })));
+      row.append(actions); container.append(row);
+    }
+    row.dataset.capabilities = item.capabilities.join(',');
+    row.querySelector('.request-capabilities').textContent = capabilities;
+    for (const control of row.querySelectorAll('button')) control.setAttribute('aria-label', `${control.textContent}: ${item.origin}; ${capabilities}`);
   }
 }
 function renderUploads() {

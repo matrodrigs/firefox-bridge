@@ -17,8 +17,8 @@ async function panel(overrides = {}) {
     if (message.action === 'state') { reads++; return structuredClone(state); }
     if (message.action === 'release_all') state.controlledTabs = 0;
     if (message.action === 'decision') {
-      if (message.capabilities) for (const cap of message.capabilities) state.policy.rules[message.origin][cap] = message.decision;
-      else state.pending = state.pending.filter(item => item.id !== message.requestId);
+      if (message.requestId) state.pending = state.pending.filter(item => item.id !== message.requestId);
+      else for (const cap of message.capabilities) state.policy.rules[message.origin][cap] = message.decision;
     }
     if (message.action === 'revoke') delete state.policy.rules[message.origin];
     if (message.action === 'retry_connection') state.connection = { paired: true, mode: 'native', error: '' };
@@ -70,6 +70,21 @@ test('native connection needs no token form and exposes recovery only on failure
   dom.window.close();
 });
 
+test('updated permission scope preserves focus and submits the capabilities shown', async () => {
+  const { dom, document, state, messages, poll, tick } = await panel({ pending: [{ id: 'p', origin: 'https://example.org', capabilities: ['read', 'debug'], reason: 'Inspect page' }] });
+  const button = document.querySelector('.request-actions button');
+  button.focus();
+  state.pending[0].capabilities = ['debug'];
+  poll(); await tick();
+  assert.equal(document.activeElement, button);
+  assert.equal(document.querySelector('.request-capabilities').textContent, 'Debug this site');
+  assert.doesNotMatch(button.getAttribute('aria-label'), /Read pages/);
+  assert.match(button.getAttribute('aria-label'), /Debug this site/);
+  button.click(); await tick();
+  assert.deepEqual(messages.find(m => m.requestId === 'p').capabilities, ['debug']);
+  dom.window.close();
+});
+
 test('polling leaves unchanged controls and selected uploads intact', async () => {
   const { dom, state, document, tick, poll } = await panel({ uploads: [{ id: 'upload-1', origin: 'https://example.com', label: 'Attachment', multiple: false }] });
   const select = document.querySelector('select[data-capability="browse"]');
@@ -92,7 +107,7 @@ test('polling leaves unchanged controls and selected uploads intact', async () =
 test('untrusted request content stays text and first-run keeps secondary settings collapsed', async () => {
   const { dom, document } = await panel({ pending: [{ id: 'p', origin: 'https://a-very-long-subdomain.example.org:8443', capabilities: ['debug'], reason: '<img src=x onerror="alert(1)">Debug this page' }], controlledTabs: 0 });
   assert.equal(document.querySelector('.request-row img'), null);
-  assert.match(document.querySelector('.request-reason').textContent, /<img/);
+  assert.match(document.querySelector('.request-reason').textContent, /Assistant’s reason: <img/);
   assert.equal(document.querySelector('.request-origin').textContent, 'https://a-very-long-subdomain.example.org:8443');
   for (const id of ['sites-section', 'features-section', 'activity-section']) assert.equal(document.getElementById(id).open, false);
   assert.equal(document.querySelector('#managed-section').hidden, true);
