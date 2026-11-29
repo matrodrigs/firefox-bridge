@@ -38,6 +38,14 @@ test('selection preserves select semantics and emits one change', async () => {
   assert.equal(dom.window.document.querySelector('select').value, 'b'); assert.equal(changes, 1); dom.window.close();
 });
 
+
+test('reacquiring control of the same document requires a fresh reference', () => {
+  const { dom, run } = page();
+  const read = run({ action: 'read', controlId: 'first' });
+  const ref = read.elements.find(item => item.role === 'button').ref;
+  assert.throws(() => run({ action: 'click', controlId: 'second', ref, snapshotId: read.snapshotId }), /expired/);
+  dom.window.close();
+});
 test('changed button meaning and manual field edits invalidate references', () => {
   const { dom, run } = page(); const read = run({ action: 'read', maxChars: 20000 });
   const button = read.elements.find(e => e.tag === 'button');

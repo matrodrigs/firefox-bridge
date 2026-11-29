@@ -40,7 +40,7 @@ export function debugPageOperation(request) {
     [element] = matches;
   } else {
     const state = globalThis.__firefoxBridgeDocument;
-    if (!state || request.snapshotId !== state.snapshotId) throw new Error('The snapshot expired. Read the page again.');
+    if (!state || request.controlId !== state.controlId || request.snapshotId !== state.snapshotId) throw new Error('The snapshot expired. Read the page again.');
     const observed = state.refs.get(request.ref);
     element = observed?.element;
     if (element && state.signature && state.signature(element) !== observed.signature) throw new Error('The element changed since the snapshot. Read it again.');

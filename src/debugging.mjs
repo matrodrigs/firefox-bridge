@@ -10,7 +10,7 @@ export function createDebugging({ browser, policy, managed, getTab, verify }) {
 
   async function inject(target, func, args, world = 'ISOLATED') {
     await verify(target);
-    const result = await browser.scripting.executeScript({ target: { tabId: target.tab.id, frameIds: [target.frame.frameId] }, world, func, args: [{ ...args, expectedUrl: target.frame.url }] });
+    const result = await browser.scripting.executeScript({ target: { tabId: target.tab.id, frameIds: [target.frame.frameId] }, world, func, args: [{ ...args, ...(world === 'ISOLATED' ? { controlId: target.controlId } : {}), expectedUrl: target.frame.url }] });
     await verify(target);
     if (result.length !== 1 || result[0].error || !result[0].result) throw new BridgeError('DEBUG_ERROR', result[0]?.error?.message ?? 'The debug query failed.');
     return result[0].result;
@@ -62,7 +62,11 @@ export function createDebugging({ browser, policy, managed, getTab, verify }) {
       result = await inject(target, consoleOperation, { ...args, sessionId: session.id }, 'MAIN');
       if (sessions.get(key) !== session || !managed.has(args.tabId)) throw new BridgeError('DEBUG_SESSION_ENDED', 'Recording was stopped while the request was in flight.');
     }
-    catch (error) { await stopSession(session); throw error; }
+    catch (error) {
+      await stopSession(session);
+      if (error.code === 'TAB_RELEASED') throw new BridgeError('DEBUG_SESSION_ENDED', 'Recording stopped when control of the tab was released.');
+      throw error;
+    }
     if (!result.recording) await stopSession(session);
     const entries = Array.isArray(result.entries) ? result.entries.slice(-200).filter(x => x && LEVELS.includes(x.level)).map(x => ({
       sequence: Number.isSafeInteger(x.sequence) ? x.sequence : null,

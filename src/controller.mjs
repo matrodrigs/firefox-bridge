@@ -11,7 +11,8 @@ export function trustedUiSender(browser, sender) {
 
 export function createController(browser, { defaults = {} } = {}) {
   const policy = new Policy();
-  const managed = new Set();
+  const managed = new Map();
+  let releaseEpoch = 0;
   const navigationLeases = new Map();
   const topNavigations = new Map();
   const accessRequests = createAccessRequests(policy, text => browser.browserAction.setBadgeText({ text }));
@@ -38,29 +39,45 @@ export function createController(browser, { defaults = {} } = {}) {
     return next;
   };
   const safeTab = tab => ({ id: tab.id, windowId: tab.windowId, url: tab.url, title: tab.title, active: tab.active, pinned: tab.pinned, controlled: managed.has(tab.id) });
+  function manage(tabId) {
+    if (!managed.has(tabId)) managed.set(tabId, crypto.randomUUID());
+    return managed.get(tabId);
+  }
+  function checkControl(tabId, controlId) {
+    if (managed.get(tabId) !== controlId) throw new BridgeError('TAB_RELEASED', 'The tab was released. Read it again before acting.');
+  }
   async function getTab(tabId, capabilities, frameId = 0) {
+    const previous = managed.get(tabId);
+    const epoch = releaseEpoch;
+    const revision = revisions.get(tabId) ?? 0;
     const tab = await browser.tabs.get(tabId);
     if (tab.incognito) throw new BridgeError('PRIVATE_TAB', 'Private tabs are not exposed by this extension.');
-    const ticket = policy.authorize(tab.url, frameId === 0 ? capabilities : ['read']);
     let frame = { frameId: 0, url: tab.url };
-    let frameTicket = ticket;
     if (frameId !== 0) {
+      policy.check(tab.url, ['read']);
+      const version = policy.version;
       frame = await browser.webNavigation.getFrame({ tabId, frameId });
+      if (policy.version !== version) throw new BridgeError('AUTHORIZATION_CHANGED', 'Permissions changed while locating the frame.');
       if (!frame) throw new BridgeError('FRAME_MISSING', 'The frame no longer exists. List frames again.');
-      frameTicket = policy.authorize(frame.url, capabilities);
     }
-    managed.add(tabId);
-    return { tab, ticket, frame, frameTicket, revision: revisions.get(tabId) ?? 0 };
+    if (epoch !== releaseEpoch) throw new BridgeError('TAB_RELEASED', 'Control was released during this operation.');
+    checkControl(tabId, previous);
+    const crossOrigin = frameId !== 0 && originOf(frame.url) !== originOf(tab.url);
+    if (crossOrigin) policy.check(frame.url, capabilities);
+    const ticket = policy.authorize(tab.url, crossOrigin ? ['read'] : capabilities);
+    const frameTicket = crossOrigin ? policy.authorize(frame.url, capabilities) : ticket;
+    return { tab, ticket, frame, frameTicket, revision, controlId: manage(tabId) };
   }
   async function verify(target) {
     const current = await browser.tabs.get(target.tab.id);
     policy.verify(target.ticket, current.url);
-    if (target.revision !== (revisions.get(current.id) ?? 0) || current.url !== target.tab.url || current.incognito) throw new BridgeError('NAVIGATION_CHANGED', 'The page changed during the operation. Read it again.');
     if (target.frame.frameId !== 0) {
       const frame = await browser.webNavigation.getFrame({ tabId: current.id, frameId: target.frame.frameId });
       if (!frame || frame.url !== target.frame.url) throw new BridgeError('NAVIGATION_CHANGED', 'The frame changed during the operation.');
       policy.verify(target.frameTicket, frame.url);
     }
+    if (target.revision !== (revisions.get(current.id) ?? 0) || current.url !== target.tab.url || current.incognito) throw new BridgeError('NAVIGATION_CHANGED', 'The page changed during the operation. Read it again.');
+    checkControl(current.id, target.controlId);
     return current;
   }
   function gateRequest(details) {
@@ -87,17 +104,19 @@ export function createController(browser, { defaults = {} } = {}) {
       if (details.frameId === 0 && /^https?:/.test(details.url ?? '')) topNavigations.set(details.tabId, (topNavigations.get(details.tabId) ?? 0) + 1);
     }
   }
-  function onCreated(tab) { if (managed.has(tab.openerTabId)) managed.add(tab.id); }
+  function onCreated(tab) { if (!tab.incognito && managed.has(tab.openerTabId)) manage(tab.id); }
   function onRemoved(tabId) { managed.delete(tabId); navigationLeases.delete(tabId); revisions.delete(tabId); topNavigations.delete(tabId); advanced.clear(tabId); void debugging.clear(tabId); }
   browser.webRequest.onBeforeRequest.addListener(gateRequest, { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] }, ['blocking']);
   browser.webNavigation.onBeforeNavigate.addListener(onNavigation);
   browser.tabs.onCreated.addListener(onCreated);
   browser.tabs.onRemoved.addListener(onRemoved);
 
-  async function waitForPage(tabId, origin, ticket, baseline) {
+  async function waitForPage(tabId, origin, ticket, baseline, controlId) {
     const until = Date.now() + 12000;
     while (Date.now() < until) {
       const tab = await browser.tabs.get(tabId);
+      checkControl(tabId, controlId);
+      if (tab.incognito) throw new BridgeError('PRIVATE_TAB', 'Private tabs are excluded.');
       if (!policy.enabled || policy.version !== ticket.version) throw new BridgeError('AUTHORIZATION_CHANGED', 'Authorization changed during navigation.');
       if (tab.url && tab.url !== 'about:blank' && originOf(tab.url) !== origin) throw new BridgeError('NAVIGATION_CHANGED', 'The destination changed origin.');
       if (tab.status === 'complete' && tab.url !== 'about:blank' && (topNavigations.get(tabId) ?? 0) > baseline) return safeTab(tab);
@@ -114,7 +133,7 @@ export function createController(browser, { defaults = {} } = {}) {
       return new BridgeError(mutating ? 'ACTION_OUTCOME_UNCERTAIN' : 'PAGE_ERROR', mutating ? `The action may have taken effect. Inspect the tab before repeating it. Cause: ${cause}` : cause, { cause, ...(error?.code ? { causeCode: error.code } : {}) });
     };
     let results;
-    try { results = await browser.scripting.executeScript({ target: { tabId: target.tab.id, frameIds: [target.frame.frameId] }, func: pageOperation, args: [{ ...args, action, expectedUrl: target.frame.url }] }); }
+    try { results = await browser.scripting.executeScript({ target: { tabId: target.tab.id, frameIds: [target.frame.frameId] }, func: pageOperation, args: [{ ...args, action, controlId: target.controlId, expectedUrl: target.frame.url }] }); }
     catch (error) { throw executionError(error); }
     try { await verify(target); }
     catch (error) {
@@ -165,20 +184,38 @@ export function createController(browser, { defaults = {} } = {}) {
     if (name === 'firefox_open_tab' || name === 'firefox_navigate') {
       const origin = originOf(args.url);
       const ticket = policy.authorize(origin, ['read', 'navigate']);
-      let tabId;
-      if (name === 'firefox_open_tab') {
-        const tab = await browser.tabs.create({ url: 'about:blank', active: args.active !== false });
-        tabId = tab.id;
-      } else {
-        const current = await browser.tabs.get(args.tabId);
-        if (current.incognito || !policy.can(current.url, ['read', 'navigate'])) throw new BridgeError('SOURCE_APPROVAL_REQUIRED', 'The source tab requires persistent read and navigation access.');
-        tabId = args.tabId;
+      const epoch = releaseEpoch;
+      function verifyNavigation() {
+        if (epoch !== releaseEpoch) throw new BridgeError('TAB_RELEASED', 'Control was released during navigation.');
+        policy.verify(ticket, args.url);
       }
-      managed.add(tabId);
-      navigationLeases.set(tabId, { origin, expires: Date.now() + 15000, version: policy.version });
-      const baseline = topNavigations.get(tabId) ?? 0;
-      await browser.tabs.update(tabId, { url: new URL(args.url).href });
-      return waitForPage(tabId, origin, ticket, baseline);
+      async function navigate(tabId) {
+        verifyNavigation();
+        const controlId = manage(tabId);
+        navigationLeases.set(tabId, { origin, expires: Date.now() + 15000, version: ticket.version });
+        const baseline = topNavigations.get(tabId) ?? 0;
+        await browser.tabs.update(tabId, { url: new URL(args.url).href });
+        return waitForPage(tabId, origin, ticket, baseline, controlId);
+      }
+      if (name === 'firefox_open_tab') {
+        const windows = await browser.windows.getAll({ windowTypes: ['normal'] });
+        const eligible = windows.filter(window => !window.incognito);
+        const window = eligible.find(window => window.focused) ?? eligible[0];
+        if (!window) throw new BridgeError('PRIVATE_TAB', 'Open a regular Firefox window to create a tab.');
+        verifyNavigation();
+        let tab;
+        try { tab = await browser.tabs.create({ url: 'about:blank', windowId: window.id, active: args.active !== false }); }
+        catch (error) { throw new BridgeError('ACTION_OUTCOME_UNCERTAIN', 'Firefox did not confirm tab creation. Inspect the window before opening another tab.', { cause: error.message }); }
+        if (tab.incognito) throw new BridgeError('PRIVATE_TAB', 'Private tabs are excluded.');
+        try {
+          return await navigate(tab.id);
+        } catch (error) {
+          throw new BridgeError('TAB_CREATED_NAVIGATION_FAILED', `Tab ${tab.id} was created. Inspect it before opening another tab or retrying navigation. ${error.message}`, { tabId: tab.id, causeCode: error.code ?? 'NAVIGATION_FAILED' });
+        }
+      }
+      const current = await browser.tabs.get(args.tabId);
+      if (current.incognito || !policy.can(current.url, ['read', 'navigate'])) throw new BridgeError('SOURCE_APPROVAL_REQUIRED', 'The source tab requires persistent read and navigation access.');
+      return navigate(args.tabId);
     }
     if (name === 'firefox_bookmarks' || name === 'firefox_history') {
       const permission = name === 'firefox_bookmarks' ? 'bookmarks' : 'history';
@@ -258,7 +295,7 @@ export function createController(browser, { defaults = {} } = {}) {
     }
     if (message.action === 'pause') policy.pause();
     else if (message.action === 'resume') policy.resume();
-    else if (message.action === 'release_all') { managed.clear(); navigationLeases.clear(); }
+    else if (message.action === 'release_all') { releaseEpoch++; managed.clear(); navigationLeases.clear(); }
     else if (message.action === 'default_browse') policy.setDefaultBrowse(message.value);
     else if (message.action === 'upload_files') return advanced.uploadFromUser(message);
     else if (message.action === 'dismiss_upload') return advanced.dismissUpload(message.requestId);

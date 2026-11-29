@@ -118,6 +118,60 @@ test('overlapping permission requests keep their remaining scope and share an un
   await c.ui({ action: 'decision', origin, capabilities: ['read'], decision: 'block' });
   assert.equal(badge, '');
 });
+
+test('panel release cancels an in-flight wait before its observation is returned', async () => {
+  const { c, browser } = await setup();
+  browser.scripting.executeScript = async () => {
+    await c.ui({ action: 'release_all' });
+    return [{ result: { text: 'Ready', elements: [] } }];
+  };
+  await assert.rejects(c.call('firefox_wait', { tabId: 1, text: 'Ready' }), { code: 'TAB_RELEASED' });
+});
+
+test('opening a tab requires a regular window and rechecks the destination permission', async () => {
+  const { c, browser } = await setup(['read', 'navigate']);
+  const open = () => c.call('firefox_open_tab', { url: 'https://allowed.test/page' });
+  browser.windows = { async getAll() { return [{ id: 9, focused: true, incognito: true }]; } };
+  let creates = 0, navigations = 0;
+  browser.tabs.create = async ({ windowId }) => {
+    creates++;
+    assert.equal(windowId, 4);
+    await c.ui({ action: 'pause' });
+    return { id: 3, incognito: false };
+  };
+  browser.tabs.update = async () => { navigations++; };
+  await assert.rejects(open(), { code: 'PRIVATE_TAB' });
+  assert.equal(creates, 0);
+  browser.windows.getAll = async () => [{ id: 9, focused: true, incognito: true }, { id: 4, incognito: false }];
+  await assert.rejects(open(), { code: 'TAB_CREATED_NAVIGATION_FAILED', details: { tabId: 3, causeCode: 'AUTHORIZATION_CHANGED' } });
+  assert.equal(creates, 1);
+  assert.equal(navigations, 0);
+});
+test('release during window lookup prevents creation, and release during creation identifies the surviving tab', async () => {
+  const { c, browser, tabs } = await setup(['read', 'navigate']);
+  const open = () => c.call('firefox_open_tab', { url: 'https://allowed.test/new', active: false });
+  browser.windows = { async getAll() { await c.ui({ action: 'release_all' }); return [{ id: 1 }]; } };
+  await assert.rejects(open(), { code: 'TAB_RELEASED' });
+  assert.equal(tabs.has(3), false);
+  browser.windows.getAll = async () => [{ id: 1 }];
+  const create = browser.tabs.create;
+  browser.tabs.create = async options => {
+    const tab = await create(options);
+    await c.ui({ action: 'release_all' });
+    return tab;
+  };
+  await assert.rejects(open(), { code: 'TAB_CREATED_NAVIGATION_FAILED', details: { tabId: 3, causeCode: 'TAB_RELEASED' } });
+  assert.equal(tabs.get(3).url, 'about:blank');
+  assert.equal(c.managed.has(3), false);
+  browser.tabs.create = create;
+  let navigations = 0;
+  browser.tabs.update = async () => { navigations++; throw new Error('Navigation interrupted'); };
+  await assert.rejects(open(), { code: 'TAB_CREATED_NAVIGATION_FAILED', details: { tabId: 3, causeCode: 'NAVIGATION_FAILED' } });
+  assert.equal(navigations, 1);
+  browser.tabs.create = async () => { throw new Error('Window closed'); };
+  await assert.rejects(open(), { code: 'ACTION_OUTCOME_UNCERTAIN', details: { cause: 'Window closed' } });
+  assert.equal(navigations, 1);
+});
 test('revoking access during a read discards its result', async () => {
   const { c, browser } = await setup();
   browser.scripting.executeScript = async () => { await c.ui({ action: 'revoke', origin: 'https://allowed.test' }); return [{ result: { secret: 'must not escape' } }]; };

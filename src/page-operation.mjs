@@ -36,8 +36,9 @@ export function pageOperation(request) {
   const role = element => element.getAttribute('role') || ({ BUTTON: 'button', A: element.hasAttribute('href') ? 'link' : null, TEXTAREA: 'textbox', SELECT: element.multiple ? 'listbox' : 'combobox', SUMMARY: 'button' }[element.tagName]) || (element.tagName === 'INPUT' ? ({ checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', button: 'button', submit: 'button', reset: 'button' }[element.type] ?? 'textbox') : null);
   const signature = element => JSON.stringify([element.tagName, role(element), label(element), ...['href', 'type', 'name', 'formaction', 'target', 'download', 'aria-expanded', 'aria-checked'].map(name => element.getAttribute(name)), element.href, element.form?.action, element.form?.method, disabled(element), element.readOnly, element.checked, element.textContent, secret(element) ? null : element.value, element instanceof HTMLSelectElement ? [...element.selectedOptions].map(option => option.value) : null]);
   let state = globalThis.__firefoxBridgeDocument;
-  if (!state) {
-    state = { id: crypto.randomUUID(), refs: new Map(), snapshotId: null, mutation: 0, roots: new WeakSet() };
+  if (!state || state.controlId !== request.controlId) {
+    state?.observer.disconnect();
+    state = { id: crypto.randomUUID(), controlId: request.controlId, refs: new Map(), snapshotId: null, mutation: 0, roots: new WeakSet() };
     state.observer = new MutationObserver(records => { if (records.length) state.mutation++; });
     globalThis.__firefoxBridgeDocument = state;
   }

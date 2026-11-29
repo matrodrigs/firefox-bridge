@@ -30,6 +30,18 @@ test('groups containing blocked tabs are neither exposed nor modified', async ()
   assert.deepEqual((await c.call('firefox_tab_group', { action: 'list' })).groups, []);
   await assert.rejects(c.call('firefox_tab_group', { action: 'update', groupId: 10, title: 'updated' }), { code: 'SITE_BLOCKED' });
 });
+
+test('a one-use frame operation spends a grant once and only after both origins are authorized', async () => {
+  const { c, browser } = await setup();
+  await c.ui({ action: 'default_browse', value: 'ask' });
+  const grant = () => c.ui({ action: 'decision', decision: 'once', origin: 'https://allowed.test', capabilities: ['read'] });
+  const read = () => c.call('firefox_read_page', { tabId: 1, frameId: 5 });
+  await grant();
+  await assert.rejects(read(), { code: 'APPROVAL_REQUIRED' });
+  browser.webNavigation.getFrame = async () => ({ frameId: 5, url: 'https://allowed.test/frame' });
+  assert.ok(await read());
+  await assert.rejects(read(), { code: 'APPROVAL_REQUIRED' });
+});
 test('downloads require a separate grant and filenames cannot escape the destination', async () => {
   const { c } = await setup();
   await assert.rejects(c.call('firefox_download', { url: 'https://allowed.test/file', filename: 'x.txt' }), { code: 'APPROVAL_REQUIRED' });
