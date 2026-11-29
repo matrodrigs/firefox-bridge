@@ -119,6 +119,7 @@ export function createAdvanced({ browser, policy, managed, getTab, verify, page,
       await browser.downloads[args.action](item.id); return { performed: args.action, downloadId: item.id };
     }
     if (name === 'firefox_upload_status') {
+      pruneUploads();
       const item = uploads.get(args.requestId); if (!item) throw new BridgeError('REQUEST_MISSING', 'Upload request not found.');
       policy.authorize(item.origin, ['read']);
       return { requestId: item.id, status: item.status, files: item.files ?? [], error: item.error ?? null };
@@ -127,10 +128,11 @@ export function createAdvanced({ browser, policy, managed, getTab, verify, page,
       const target = await getTab(args.tabId, ['read'], args.frameId ?? 0);
       if (policy.decision(target.frameTicket.origin, 'upload') === 'block') throw new BridgeError('SITE_BLOCKED', 'Uploads are blocked on this site.');
       const probe = await page(target, 'upload_probe', args);
+      pruneUploads();
       if ([...uploads.values()].filter(x => x.status === 'pending_user').length >= 10) throw new BridgeError('TOO_MANY_REQUESTS', 'Too many pending upload requests.');
       const item = { id: crypto.randomUUID(), origin: target.frameTicket.origin, args, url: target.frame.url, ...probe, status: 'pending_user', expires: Date.now() + 300000 };
       uploads.set(item.id, item);
-      return { requestId: item.id, status: item.status, next: 'Choose files in the Fox Bridge panel.' };
+      return { requestId: item.id, status: item.status, expiresAt: item.expires, next: 'Choose files in the Fox Bridge panel.' };
     }
     if (name === 'firefox_frames') {
       const target = await getTab(args.tabId, ['read']);
@@ -174,13 +176,22 @@ export function createAdvanced({ browser, policy, managed, getTab, verify, page,
     throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool.');
   }
 
+  function pruneUploads() {
+    const finished = [];
+    for (const item of uploads.values()) {
+      if (item.status === 'pending_user' && item.expires <= Date.now()) item.status = 'expired';
+      if (item.status !== 'pending_user' && item.status !== 'sending') finished.push(item.id);
+    }
+    for (const id of finished.slice(0, Math.max(0, finished.length - 50))) uploads.delete(id);
+  }
   function pendingUploads() {
-    for (const item of uploads.values()) if (item.status === 'pending_user' && item.expires < Date.now()) item.status = 'expired';
+    pruneUploads();
     return [...uploads.values()].filter(x => x.status === 'pending_user').map(({ id, origin, label, accept, multiple }) => ({ id, origin, label, accept, multiple }));
   }
   async function uploadFromUser(message) {
+    pruneUploads();
     const item = uploads.get(message.requestId);
-    if (!item || item.status !== 'pending_user' || item.expires < Date.now()) throw new BridgeError('REQUEST_EXPIRED', 'The upload request expired.');
+    if (!item || item.status !== 'pending_user') throw new BridgeError('REQUEST_EXPIRED', 'The upload request expired.');
     if (!Array.isArray(message.files) || !message.files.length || message.files.length > 10 || message.files.some(f => !f || typeof f.name !== 'string' || f.name.length > 255 || typeof f.type !== 'string' || typeof f.data !== 'string' || f.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(f.data)) || message.files.reduce((n, f) => n + f.data.length / 4 * 3 - (f.data.endsWith('==') ? 2 : f.data.endsWith('=') ? 1 : 0), 0) > 5 * 1024 * 1024) throw new BridgeError('INVALID_FILE', 'Select up to ten files totaling at most 5 MiB.');
     if (!item.multiple && message.files.length !== 1) throw new BridgeError('INVALID_FILE', 'This field accepts one file.');
     if (!policy.can(item.origin, ['read', 'interact', 'upload'])) policy.grantOnce(item.origin, ['read', 'interact', 'upload']);
@@ -215,7 +226,7 @@ export function createAdvanced({ browser, policy, managed, getTab, verify, page,
         catch { network.delete(details.tabId); }
       }
     },
-    dismissUpload(id) { const item = uploads.get(id); if (item) item.status = 'cancelled'; return { ok: true }; },
+    dismissUpload(id) { pruneUploads(); const item = uploads.get(id); if (item?.status === 'pending_user') item.status = 'cancelled'; return { ok: true }; },
     recordScreenshot(tabId, observation, data) {
       const bytes = Uint8Array.from(atob(data.slice(0, 64)), c => c.charCodeAt(0));
       const view = new DataView(bytes.buffer); const imageWidth = view.getUint32(16); const imageHeight = view.getUint32(20);

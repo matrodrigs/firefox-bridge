@@ -61,3 +61,15 @@ test('network recording requires debugging, omits queries, and filters unauthori
   const result = await c.call('firefox_network', { tabId: 1, action: 'read' });
   assert.equal(result.entries.length, 1); assert.ok(!JSON.stringify(result).includes('SECRET')); assert.ok(!JSON.stringify(result).includes('private.test'));
 });
+
+test('expired uploads free pending slots and return their terminal status without opening the panel', async t => {
+  const { c } = await setup();
+  t.mock.timers.enable({ apis: ['Date'] });
+  const request = () => c.call('firefox_upload', { tabId: 1, snapshotId: 's', ref: 'e1' });
+  for (let i = 0; i < 9; i++) await request();
+  const last = await request();
+  await assert.rejects(request(), { code: 'TOO_MANY_REQUESTS' });
+  t.mock.timers.tick(300000);
+  assert.equal((await request()).status, 'pending_user');
+  assert.equal((await c.call('firefox_upload_status', { requestId: last.requestId })).status, 'expired');
+});
