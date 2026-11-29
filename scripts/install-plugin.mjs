@@ -1,14 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve, join, relative, dirname } from 'node:path';
 
 const root = resolve('.');
 const userRoot = process.env.USERPROFILE;
 if (!userRoot) throw new Error('Could not identify the current Windows user profile.');
-const staging = resolve('../firefox-bridge-plugin');
-const sourcePath = relative(userRoot, staging).replaceAll('\\', '/');
-if (sourcePath.startsWith('..') || sourcePath.includes(':')) throw new Error('This personal installer requires the plugin source to be inside the user profile.');
 let codex = process.env.CODEX_CLI_PATH;
 if (!codex || !existsSync(codex)) codex = spawnSync('where.exe', ['codex.exe'], { encoding: 'utf8', windowsHide: true }).stdout?.trim().split(/\r?\n/)[0];
 if (!codex || !existsSync(codex)) throw new Error('Codex CLI was not found in this user environment.');
@@ -18,40 +16,78 @@ if (remove) {
   if (result.status !== 0) throw new Error(result.stderr || result.stdout || 'Failed to remove the plugin.');
   process.stdout.write(result.stdout); process.exit(0);
 }
-const manifest = JSON.parse(await readFile(join(root, 'plugin.json'), 'utf8'));
-const listed = spawnSync(codex, ['plugin', 'list', '--marketplace', 'personal', '--json'], { encoding: 'utf8', windowsHide: true });
-if (listed.status === 0 && JSON.parse(listed.stdout).installed?.some(plugin => plugin.pluginId === 'firefox-bridge@personal' && plugin.version === manifest.version && plugin.enabled)) {
-  const cache = join(process.env.CODEX_HOME || join(userRoot, '.codex'), 'plugins', 'cache', 'personal', 'firefox-bridge', manifest.version);
-  let identical = false;
+const payload = new Map();
+const hash = createHash('sha256');
+for (const file of ['plugin.json', 'mcp.json', 'dist/mcp.cjs', 'dist/broker.cjs']) {
+  const bytes = await readFile(join(root, file));
+  payload.set(file, bytes);
+  hash.update(createHash('sha256').update(bytes).digest());
+}
+const manifest = JSON.parse(payload.get('plugin.json'));
+if (manifest.name !== 'firefox-bridge' || !/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.+-]+)?$/.test(manifest.version)) throw new Error('Invalid Firefox Bridge plugin manifest.');
+
+async function matchesPayload(folder) {
   try {
-    identical = (await Promise.all(['plugin.json', 'mcp.json', 'dist/mcp.cjs', 'dist/broker.cjs'].map(async file => {
-      const [source, installed] = await Promise.all([readFile(join(root, file)), readFile(join(cache, file))]);
-      return source.equals(installed);
-    }))).every(Boolean);
-  } catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
-  if (identical) {
-    process.stdout.write(`Firefox Bridge ${manifest.version} is already installed and enabled in Codex.\nSelect the plugin and open Fox Bridge in Firefox.\n`);
-    process.exit(0);
+    if (!(await lstat(folder)).isDirectory()) return false;
+    let matched = 0;
+    for (const dir of ['', 'dist']) {
+      const entries = await readdir(join(folder, dir), { withFileTypes: true });
+      for (const entry of entries) {
+        if (!dir && entry.name === 'dist' && entry.isDirectory()) continue;
+        const file = dir ? dir + '/' + entry.name : entry.name;
+        if (!entry.isFile() || !payload.has(file) || !payload.get(file).equals(await readFile(join(folder, file)))) return false;
+        matched++;
+      }
+    }
+    return matched === payload.size;
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false;
+    throw error;
   }
 }
-await mkdir(join(staging, 'dist'), { recursive: true });
-for (const file of ['plugin.json', 'mcp.json']) await copyFile(join(root, file), join(staging, file));
-for (const file of ['mcp.cjs', 'broker.cjs']) await copyFile(join(root, 'dist', file), join(staging, 'dist', file));
+
 const marketplaceFile = join(userRoot, '.agents', 'plugins', 'marketplace.json');
 await mkdir(dirname(marketplaceFile), { recursive: true });
 let marketplace;
 try { marketplace = JSON.parse(await readFile(marketplaceFile, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; marketplace = { name: 'personal', interface: { displayName: 'Personal' }, plugins: [] }; }
 if (marketplace.name !== 'personal' || !Array.isArray(marketplace.plugins)) throw new Error('The personal marketplace has an unsupported format; the file was preserved.');
 const entry = marketplace.plugins.find(x => x.name === 'firefox-bridge');
-const path = './' + sourcePath;
-if (entry && entry.source?.path !== path) {
-  if (entry.source?.source !== 'local') throw new Error('An external plugin source already uses this name. Remove that registration before installing this local build.');
-  entry.source = { source: 'local', path };
+if (entry && entry.source?.source !== 'local') throw new Error('An external plugin source already uses this name. Remove that registration before installing this local build.');
+const sources = join(dirname(marketplaceFile), 'firefox-bridge-builds');
+const source = join(sources, hash.digest('hex'));
+if (!await matchesPayload(source)) {
+  await mkdir(sources, { recursive: true });
+  const staging = await mkdtemp(join(sources, 'staging-'));
+  try {
+    await mkdir(join(staging, 'dist'));
+    for (const [file, bytes] of payload) await writeFile(join(staging, file), bytes);
+    try { await rename(staging, source); }
+    catch (error) { if (!await matchesPayload(source)) throw error; }
+  } finally {
+    if (dirname(staging) === sources) await rm(staging, { recursive: true, force: true });
+  }
 }
-if (!entry) marketplace.plugins.push({ name: 'firefox-bridge', source: { source: 'local', path }, policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }, category: 'Productivity' });
-await writeFile(marketplaceFile, JSON.stringify(marketplace, null, 2) + '\n');
+const path = './' + relative(userRoot, source).replaceAll('\\', '/');
+if (entry?.source?.path !== path) {
+  if (entry) entry.source = { source: 'local', path };
+  else marketplace.plugins.push({ name: 'firefox-bridge', source: { source: 'local', path }, policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }, category: 'Productivity' });
+  const registration = marketplaceFile + '.' + randomUUID() + '.tmp';
+  try {
+    await writeFile(registration, JSON.stringify(marketplace, null, 2) + '\n');
+    await rename(registration, marketplaceFile);
+  } finally { await rm(registration, { force: true }); }
+}
+const cache = join(process.env.CODEX_HOME || join(userRoot, '.codex'), 'plugins', 'cache', 'personal', 'firefox-bridge', manifest.version);
+const listed = spawnSync(codex, ['plugin', 'list', '--marketplace', 'personal', '--json'], { encoding: 'utf8', windowsHide: true });
+if (listed.status === 0 && JSON.parse(listed.stdout).installed?.some(plugin => plugin.pluginId === 'firefox-bridge@personal' && plugin.version === manifest.version && plugin.enabled)) {
+  if (await matchesPayload(cache)) {
+    process.stdout.write(`Firefox Bridge ${manifest.version} is already installed and enabled in Codex.\nSelect the plugin and open Fox Bridge in Firefox.\n`);
+    process.exit(0);
+  }
+}
 const result = spawnSync(codex, ['plugin', 'add', 'firefox-bridge@personal', '--json'], { encoding: 'utf8', windowsHide: true });
 if (result.status !== 0) throw new Error(result.stderr || result.stdout || 'Failed to install the local plugin.');
+if (!await matchesPayload(cache)) throw new Error('Codex did not install the expected four plugin files. Check the active personal marketplace and plugin cache.');
 process.stdout.write(result.stdout + '\n');
 const old = spawnSync(codex, ['mcp', 'get', 'firefox-bridge', '--json'], { encoding: 'utf8', windowsHide: true });
 if (old.status === 0) {
