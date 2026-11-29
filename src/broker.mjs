@@ -12,7 +12,12 @@ export function createBroker({ token, port = 39281, pollTimeout = 20000, callTim
   const key = Buffer.from(`Bearer ${token}`);
   const close = () => new Promise(resolve => {
     if (waiter) { clearTimeout(waiter.timer); send(waiter.res, 503, { error: 'SHUTTING_DOWN' }); waiter = null; }
-    for (const task of tasks.values()) { clearTimeout(task.timer); send(task.res, 503, { error: 'OUTCOME_UNKNOWN' }); }
+    for (const task of tasks.values()) {
+      clearTimeout(task.timer);
+      send(task.res, 503, task.delivered
+        ? { error: 'OUTCOME_UNKNOWN', message: 'The broker stopped after delivery. Inspect the tab before retrying.' }
+        : { error: 'REQUEST_CANCELLED', message: 'The broker stopped before delivering the request.' });
+    }
     tasks.clear(); server.close(resolve); server.closeAllConnections();
   });
   const send = (res, status, body) => {

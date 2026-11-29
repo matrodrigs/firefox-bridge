@@ -56,6 +56,27 @@ test('outdated extensions are rejected before delivering calls', async t => {
   assert.equal((await (await fetch(`${url}/health`, { headers: auth })).json()).extensionOnline, false);
 });
 
+test('shutdown distinguishes a delivered action from a queued request', async t => {
+  const { broker, url } = await setup(t);
+  const peer = { ...auth, 'X-Firefox-Client': client };
+  await fetch(`${url}/extension/hello`, { method: 'POST', headers: peer });
+  const submit = () => fetch(`${url}/rpc`, { method: 'POST', headers: auth, body: JSON.stringify({ name: 'firefox_status', args: {} }) }).then(response => response.json());
+  const delivered = submit();
+  const poll = await fetch(`${url}/extension/poll`, { headers: peer });
+  assert.ok((await poll.json()).id);
+  const queued = submit();
+  let count;
+  for (let i = 0; i < 100; i++) {
+    count = (await (await fetch(`${url}/health`, { headers: auth })).json()).pendingCalls;
+    if (count === 2) break;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(count, 2);
+  await broker.close();
+  assert.equal((await delivered).error, 'OUTCOME_UNKNOWN');
+  assert.equal((await queued).error, 'REQUEST_CANCELLED');
+});
+
 test('outdated MCP clients cannot submit requests to an upgraded broker', async t => {
   const { url } = await setup(t);
   await fetch(`${url}/extension/hello`, { method: 'POST', headers: { ...auth, 'X-Firefox-Client': client } });

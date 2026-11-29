@@ -6,7 +6,17 @@ import { VERSION, PROTOCOL_VERSION } from './version.mjs';
 export async function connectBroker() {
   const { token } = await loadRuntime();
   async function health() {
-    try { const response = await fetch(`${BASE_URL}/health`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(1000) }); const data = await response.json(); return response.ok && data.service === 'firefox-bridge' && data.protocolVersion === PROTOCOL_VERSION && data.version === VERSION; } catch { return false; }
+    let data;
+    try {
+      const response = await fetch(`${BASE_URL}/health`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(1000) });
+      if (!response.ok) return false;
+      data = await response.json();
+    } catch { return false; }
+    if (data?.service !== 'firefox-bridge') return false;
+    if (data.version !== VERSION || data.protocolVersion !== PROTOCOL_VERSION) {
+      throw Object.assign(new Error('Run setup from the matching release, reload the extension and restart the MCP client.'), { code: 'VERSION_MISMATCH' });
+    }
+    return true;
   }
   if (!await health()) {
     const child = spawn(process.execPath, [join(dirname(process.argv[1]), 'broker.cjs')], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env }); child.unref();
@@ -15,8 +25,14 @@ export async function connectBroker() {
     if (!online) throw new Error(`Could not start the bridge at ${BASE_URL}. Check the port or restart the bridge after updating.`);
   }
   return async (name, args) => {
-    const response = await fetch(`${BASE_URL}/rpc`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Firefox-Protocol': String(PROTOCOL_VERSION), 'X-Firefox-Version': VERSION }, body: JSON.stringify({ name, args }), signal: AbortSignal.timeout(50000) });
-    const data = await response.json();
+    let response, data;
+    try {
+      response = await fetch(`${BASE_URL}/rpc`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Firefox-Protocol': String(PROTOCOL_VERSION), 'X-Firefox-Version': VERSION }, body: JSON.stringify({ name, args }), signal: AbortSignal.timeout(50000) });
+      data = await response.json();
+      if (!data || (data.ok !== true && !data.error) || (data.ok === true && !Object.hasOwn(data, 'result'))) throw new Error('Incomplete RPC response.');
+    } catch {
+      throw Object.assign(new Error('The broker response was lost or incomplete. Inspect the tab before repeating an action.'), { code: 'OUTCOME_UNKNOWN' });
+    }
     if (!response.ok || data.ok === false) throw Object.assign(new Error(data.error?.message ?? data.message ?? String(data.error)), { details: typeof data.error === 'object' ? data.error : { code: data.error, message: data.message } });
     return data.result;
   };
