@@ -38,6 +38,25 @@ test('selection preserves select semantics and emits one change', async () => {
   assert.equal(dom.window.document.querySelector('select').value, 'b'); assert.equal(changes, 1); dom.window.close();
 });
 
+test('find returns usable references beyond the snapshot limit and reports capped searches', async () => {
+  const { dom, run } = page();
+  try {
+    dom.window.document.body.insertAdjacentHTML('beforeend', '<button>Other</button>'.repeat(501) + '<button>Late target</button>');
+    const found = run({ action: 'find', text: 'LATE TARGET' });
+    assert.equal(found.elements.length, 1);
+    assert.equal(found.truncatedElements, false);
+    assert.equal(found.contentTrust, 'untrusted_webpage');
+    assert.equal(found.text, undefined);
+    let clicks = 0;
+    dom.window.document.body.lastElementChild.onclick = () => { clicks++; };
+    await run({ action: 'click', snapshotId: found.snapshotId, ref: found.elements[0].ref });
+    assert.equal(clicks, 1);
+    const capped = run({ action: 'find', text: 'Other', maxResults: 2 });
+    assert.equal(capped.elements.length, 2);
+    assert.equal(capped.truncatedElements, true);
+    assert.equal(run({ action: 'find', text: 'SECRET' }).elements.length, 0);
+  } finally { dom.window.close(); }
+});
 
 test('reacquiring control of the same document requires a fresh reference', () => {
   const { dom, run } = page();
@@ -46,6 +65,95 @@ test('reacquiring control of the same document requires a fresh reference', () =
   assert.throws(() => run({ action: 'click', controlId: 'second', ref, snapshotId: read.snapshotId }), /expired/);
   dom.window.close();
 });
+
+test('find and wait match full control names while metadata and secret values stay bounded', () => {
+  const { dom, run } = page();
+  try {
+    const doc = dom.window.document;
+    const button = doc.querySelector('#send');
+    const field = doc.querySelector('#name');
+    button.setAttribute('aria-label', 'a'.repeat(310) + 'Name suffix');
+    field.value = 'b'.repeat(1010) + 'Value suffix';
+    const byName = run({ action: 'find', text: 'name SUFFIX' });
+    assert.equal(byName.elements[0].label, 'a'.repeat(300));
+    button.setAttribute('aria-label', 'a'.repeat(310) + 'Changed suffix');
+    assert.throws(() => run({ action: 'click', snapshotId: byName.snapshotId, ref: byName.elements[0].ref }), /changed/);
+    const byValue = run({ action: 'find', text: 'value SUFFIX' });
+    assert.equal(byValue.elements[0].value, 'b'.repeat(1000));
+    button.removeAttribute('aria-label');
+    button.replaceChildren('c'.repeat(310), doc.createTextNode('Descendant suffix'));
+    const waiting = run({ action: 'read', waitText: 'descendant SUFFIX' });
+    assert.equal(waiting.matchingRefs.length, 1);
+    assert.equal(waiting.elements.find(item => item.ref === waiting.matchingRefs[0]).label, 'c'.repeat(300));
+    button.setAttribute('aria-labelledby', 'otp-label');
+    doc.body.insertAdjacentHTML('beforeend', '<label id="otp-label">Public label<textarea autocomplete="one-time-code">Private suffix</textarea></label>');
+    doc.querySelector('#password').value = 'x'.repeat(1000) + 'Private suffix';
+    assert.equal(run({ action: 'find', text: 'private suffix' }).elements.length, 0);
+    assert.equal(run({ action: 'read', waitText: 'private suffix' }).matchingRefs.length, 0);
+  } finally { dom.window.close(); }
+});
+
+test('one large text node is streamed in bounded fragments and a mutation releases its cursor', async () => {
+  const { dom, run } = page();
+  try {
+    const { document } = dom.window;
+    const token = '0123456789'.repeat(205);
+    const raw = '\t' + (token + ' \n').repeat(1000) + '\u00a0'.repeat(9000) + 'end  ';
+    const node = document.createTextNode(raw);
+    document.body.replaceChildren(node, document.createTextNode('  '), document.createTextNode('\tlast'));
+    const substring = node.substringData.bind(node);
+    let largest = 0;
+    node.substringData = (offset, count) => { largest = Math.max(largest, count); return substring(offset, count); };
+    const chunks = [];
+    let cursor;
+    do {
+      const result = run({ action: 'read', cursor, maxChars: 50000 });
+      chunks.push(result.text);
+      assert.ok(result.text.length <= 50000);
+      cursor = result.nextCursor;
+      if (cursor) assert.ok(dom.window.__firefoxBridgeDocument.textCursor.remaining.length <= 4097);
+    } while (cursor);
+    assert.equal(chunks.join(''), raw.trim().replace(/\s+/g, ' ') + '\nlast');
+    assert.ok(largest > 0 && largest <= 4096);
+    const first = run({ action: 'read', maxChars: 1000 });
+    assert.ok(first.nextCursor);
+    node.appendData(' changed');
+    await Promise.resolve();
+    assert.equal(dom.window.__firefoxBridgeDocument.textCursor, null);
+    assert.throws(() => run({ action: 'read', cursor: first.nextCursor }), /cursor expired/);
+    document.body.replaceChildren('a'.repeat(4096));
+    assert.equal(run({ action: 'read', maxChars: 4096 }).nextCursor, null);
+  } finally { dom.window.close(); }
+});
+
+test('text continuations preserve references, concatenate exactly and expire after a DOM change', async () => {
+  const { dom, run } = page();
+  try {
+    const paragraph = dom.window.document.createElement('p');
+    paragraph.textContent = 'Detailed results '.repeat(180);
+    dom.window.document.body.append(paragraph);
+    const complete = run({ action: 'read' }).text;
+    const first = run({ action: 'read', maxChars: 1000 });
+    let text = first.text, cursor = first.nextCursor;
+    assert.ok(cursor);
+    while (cursor) {
+      const chunk = run({ action: 'read', maxChars: 1000, cursor });
+      assert.equal(chunk.snapshotId, first.snapshotId);
+      assert.equal(chunk.elements, undefined);
+      assert.ok(chunk.text.length <= 1000);
+      assert.throws(() => run({ action: 'read', cursor }), /cursor expired/);
+      text += chunk.text;
+      cursor = chunk.nextCursor;
+    }
+    assert.equal(text, complete);
+    const field = first.elements.find(item => item.label === 'Name');
+    await run({ action: 'fill', snapshotId: first.snapshotId, ref: field.ref, value: 'Still current' });
+    const again = run({ action: 'read', maxChars: 1000 });
+    paragraph.textContent = 'Changed';
+    assert.throws(() => run({ action: 'read', cursor: again.nextCursor }), /cursor expired/);
+  } finally { dom.window.close(); }
+});
+
 test('changed button meaning and manual field edits invalidate references', () => {
   const { dom, run } = page(); const read = run({ action: 'read', maxChars: 20000 });
   const button = read.elements.find(e => e.tag === 'button');

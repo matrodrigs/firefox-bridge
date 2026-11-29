@@ -12,7 +12,49 @@ import { registerNativeHost, unregisterNativeHost } from '../src/native-registra
 const work = await testDirectory(); await mkdir(work, { recursive: true });
 const runDir = await mkdtemp(join(work, 'e2e-')); const dir = join(runDir, 'extension'); await cp('extension', dir, { recursive: true });
 const token = randomBytes(32).toString('hex'); await writeFile(join(runDir, 'connection-key'), token);
-const fixture = http.createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html lang="en"><head><title>Firefox MCP workflow</title></head><body><h1>Complete workflow</h1><label for="name">Name</label><input id="name"><button onclick="document.querySelector(\'h1\').textContent=\'Confirmed\'">Confirm</button></body></html>'); });
+let chartPng;
+const fixture = http.createServer((req, res) => {
+  if (req.url === '/chart.png' && chartPng) {
+    res.setHeader('Content-Type', 'image/png');
+    return res.end(chartPng);
+  }
+  res.setHeader('Content-Type', 'text/html');
+  if (req.url === '/verify-chart') {
+    return res.end(`<!doctype html><html lang="en"><body><script type="module">
+      const image = new Image();
+      image.src = '/chart.png';
+      await image.decode();
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      const colors = new Map([[0xd46939, 0], [0x31735d, 0], [0x497ba5, 0]]);
+      for (let i = 0; i < data.length; i += 4) {
+        const rgb = data[i] * 65536 + data[i + 1] * 256 + data[i + 2];
+        if (colors.has(rgb)) colors.set(rgb, colors.get(rgb) + 1);
+      }
+      const [mon, tue, wed] = colors.values();
+      document.body.append(tue > wed && wed > mon && mon > 100 ? 'Verified chart pixels' : 'Wrong chart pixels');
+    </script></body></html>`);
+  }
+  if (req.url === '/chart') {
+    return res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Activity chart</title>
+      <style>body { margin: 32px; color: #172c35; font: 18px system-ui; } canvas { display: block; }</style>
+      <h1>Daily activity</h1><canvas width="360" height="180"></canvas><script>
+        const ctx = document.querySelector('canvas').getContext('2d');
+        const bars = [[48, 70, '#d46939'], [148, 142, '#31735d'], [248, 96, '#497ba5']];
+        ctx.font = '15px sans-serif';
+        for (const [i, [x, height, color]] of bars.entries()) {
+          ctx.fillStyle = color;
+          ctx.fillRect(x, 152 - height, 56, height);
+          ctx.fillStyle = '#172c35';
+          ctx.fillText(['Mon', 'Tue', 'Wed'][i], x + 12, 174);
+        }
+      </script></html>`);
+  }
+  res.end(`<!doctype html><html lang="en"><head><title>Firefox MCP workflow</title></head><body><h1>Complete workflow</h1><label for="name">Name</label><input id="name"><button onclick="document.querySelector('h1').textContent='Confirmed'">Confirm</button>
+    <input aria-label="${'a'.repeat(310)} accessible suffix" value="${'b'.repeat(1010)} field suffix">
+    <p>${'Long page '.repeat(120)}End of text</p></body></html>`);
+});
 await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${fixture.address().port}`;
 let broker = createBroker({ token, port: 0 }); const address = await broker.start();
@@ -45,24 +87,54 @@ try {
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('dist/mcp.cjs')], env: { ...process.env, FIREFOX_BRIDGE_DATA_DIR: runDir, FIREFOX_BRIDGE_PORT: String(address.port) }, stderr: 'pipe' }));
   const tools = await client.listTools(); report.checks.push({ name: 'MCP discovers tools', ok: tools.tools.length === TOOLS.length });
   const status = JSON.parse((await call('firefox_status')).content[0].text); report.checks.push({ name: 'Real extension returns status', ok: status.enabled === true });
-  const tab = JSON.parse((await call('firefox_open_tab', { url: `${origin}/page` })).content[0].text);
+  const foreground = JSON.parse((await call('firefox_open_tab', { url: `${origin}/foreground` })).content[0].text);
+  const tab = JSON.parse((await call('firefox_open_tab', { url: `${origin}/page`, active: false })).content[0].text);
   const resources = await client.listResources();
   const resource = resources.resources.find(item => item.uri === `firefox://tab/${tab.id}`);
   const resourceRead = resource && await client.readResource({ uri: resource.uri });
   report.checks.push({ name: 'Authorized tabs exposed and read as MCP resources', ok: Boolean(resourceRead?.contents[0]?.text.includes('Complete workflow')) });
-  const read = JSON.parse((await call('firefox_read_page', { tabId: tab.id })).content[0].text);
+  const read = JSON.parse((await call('firefox_read_page', { tabId: tab.id, maxChars: 1000 })).content[0].text);
+  const more = JSON.parse((await call('firefox_read_page', { tabId: tab.id, cursor: read.nextCursor })).content[0].text);
+  report.checks.push({ name: 'Text continuation reaches the end and preserves the snapshot', ok: more.snapshotId === read.snapshotId && more.text.endsWith('End of text') && !more.nextCursor && !more.elements });
   const input = read.elements.find(x => x.label === 'Name');
   await call('firefox_fill', { tabId: tab.id, snapshotId: read.snapshotId, ref: input.ref, value: 'Through MCP' });
   const second = JSON.parse((await call('firefox_read_page', { tabId: tab.id })).content[0].text);
   report.checks.push({ name: 'Fill passes through MCP and native host', ok: second.elements.some(x => x.value === 'Through MCP') });
-  const button = second.elements.find(x => x.label === 'Confirm');
-  await call('firefox_click', { tabId: tab.id, snapshotId: second.snapshotId, ref: button.ref });
+  const byValue = JSON.parse((await call('firefox_find', { tabId: tab.id, text: 'field suffix' })).content[0].text);
+  const condition = { tabId: tab.id, text: 'accessible suffix', role: 'textbox', timeoutMs: 0 };
+  const byLabel = JSON.parse((await call('firefox_wait', condition)).content[0].text);
+  const absent = await client.callTool({ name: 'firefox_wait', arguments: { ...condition, state: 'absent' } });
+  report.checks.push({ name: 'Find and wait match past metadata limits and reject false absence', ok: byValue.elements[0]?.value.length === 1000 && byLabel.matches[0]?.label.length === 300 && absent.isError && JSON.stringify(absent).includes('WAIT_TIMEOUT') });
+  const found = JSON.parse((await call('firefox_find', { tabId: tab.id, text: 'Confirm', maxResults: 1 })).content[0].text);
+  const button = found.elements.find(x => x.label === 'Confirm');
+  await call('firefox_release_tab', { tabId: tab.id });
+  const released = await client.callTool({ name: 'firefox_click', arguments: { tabId: tab.id, snapshotId: found.snapshotId, ref: button.ref } });
+  report.checks.push({ name: 'Handoff invalidates previous references in the live document', ok: released.isError && JSON.stringify(released).includes('Snapshot expired') });
+  const fresh = JSON.parse((await call('firefox_find', { tabId: tab.id, text: 'Confirm' })).content[0].text);
+  await call('firefox_click', { tabId: tab.id, snapshotId: fresh.snapshotId, ref: fresh.elements[0].ref });
   const third = JSON.parse((await call('firefox_read_page', { tabId: tab.id })).content[0].text);
   report.checks.push({ name: 'Click confirmed by subsequent page read', ok: third.text.includes('Confirmed') });
-  const image = await call('firefox_screenshot', { tabId: tab.id });
+  const chart = JSON.parse((await call('firefox_open_tab', { url: `${origin}/chart`, active: false })).content[0].text);
+  const chartText = JSON.parse((await call('firefox_read_page', { tabId: chart.id })).content[0].text);
+  const image = await call('firefox_screenshot', { tabId: chart.id });
   const metadata = JSON.parse(image.content.find(item => item.type === 'text').text);
-  report.checks.push({ name: 'Screenshot arrives as MCP image with coordinate observation', ok: image.content[0].type === 'image' && image.content[0].data.startsWith('iVBORw0KGgo') && typeof metadata.screenshotId === 'string' && metadata.width > 0 });
+  const png = image.content.find(item => item.type === 'image' && item.mimeType === 'image/png');
+  report.checks.push({ name: 'Canvas chart reaches MCP as a PNG while the text observation contains only its title', ok: chartText.text === 'Daily activity' && png?.data.startsWith('iVBORw0KGgo') && metadata.tabId === chart.id && metadata.contentTrust === 'untrusted_webpage' && typeof metadata.screenshotId === 'string' && metadata.width > 0 });
+  if (png) {
+    chartPng = Buffer.from(png.data, 'base64');
+    await writeFile(join(runDir, 'chart.png'), chartPng);
+    await call('firefox_navigate', { tabId: chart.id, url: `${origin}/verify-chart` });
+    const checked = JSON.parse((await call('firefox_wait', { tabId: chart.id, text: 'chart pixels' })).content[0].text);
+    report.checks.push({ name: 'MCP screenshot pixels preserve the chart colors and bar heights', ok: checked.text === 'Verified chart pixels' });
+  }
   const denied = await client.callTool({ name: 'firefox_open_tab', arguments: { url: 'https://unapproved.invalid/' } });
+  const { tabs } = JSON.parse((await call('firefox_list_tabs')).content[0].text);
+  const visible = JSON.parse((await call('firefox_read_page', { tabId: foreground.id })).content[0].text);
+  report.checks.push({
+    name: 'Background reads, input, clicks, navigation and screenshots leave the foreground tab selected and unchanged',
+    ok: foreground.active && !tab.active && !chart.active && tabs.find(t => t.id === foreground.id)?.active &&
+      visible.url === foreground.url && visible.text.includes('Complete workflow') && visible.elements.some(e => e.label === 'Name' && e.value === '')
+  });
   report.checks.push({ name: 'Unapproved origin rejected through MCP', ok: denied.isError && JSON.stringify(denied).includes('APPROVAL_REQUIRED') });
   await broker.close();
   broker = createBroker({ token, port: address.port });

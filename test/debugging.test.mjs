@@ -290,7 +290,7 @@ test('wait returns a fresh snapshot and ignores unrelated tab navigation', async
   let count = 0;
   browser.scripting.executeScript = async () => {
     browser.webNavigation.onBeforeNavigate.listeners[0]({ tabId: 2, frameId: 0, url: 'https://private.test/next' });
-    return [{ result: { snapshotId: String(++count), text: count === 1 ? 'Loading' : 'Ready', elements: count === 1 ? [] : [{ ref: 'e1', label: 'Ready', role: 'button' }] } }];
+    return [{ result: { snapshotId: String(++count), text: count === 1 ? 'Loading' : '', matchingRefs: count === 2 ? ['e1'] : [], elements: count === 1 ? [] : [{ ref: 'e1', label: 'a'.repeat(300), role: 'button' }] } }];
   };
   const result = await c.call('firefox_wait', { tabId: 1, text: 'ready', role: 'button', timeoutMs: 1000 });
   assert.equal(result.snapshotId, '2');
@@ -355,4 +355,15 @@ test('wait observes absence and cancels when its own document navigates', async 
     return [{ result: { text: 'Ready', elements: [] } }];
   };
   await assert.rejects(c.call('firefox_wait', { tabId: 1, text: 'Ready' }), { code: 'NAVIGATION_CHANGED' });
+});
+
+test('absence requires complete coverage of the requested text or role', async () => {
+  const { c, browser } = await setup();
+  const snapshot = { text: '', elements: [], truncated: true, truncatedElements: false };
+  browser.scripting.executeScript = async () => [{ result: snapshot }];
+  const wait = condition => c.call('firefox_wait', { tabId: 1, state: 'absent', timeoutMs: 0, ...condition });
+  await assert.rejects(wait({ text: 'Loading' }), { code: 'OBSERVATION_INCOMPLETE' });
+  assert.equal((await wait({ role: 'button' })).conditionMet, true);
+  snapshot.truncatedElements = true;
+  await assert.rejects(wait({ role: 'button' }), { code: 'OBSERVATION_INCOMPLETE' });
 });

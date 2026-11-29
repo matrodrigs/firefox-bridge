@@ -24,22 +24,30 @@ export function pageOperation(request) {
   };
   const label = element => {
     const root = element.getRootNode();
-    const labelledBy = (element.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).map(id => root.getElementById?.(id)?.textContent ?? '').join(' ').trim();
-    const pieces = [];
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode()) && pieces.join('').length < 300) {
-      if (node.parentElement && !secret(node.parentElement) && !closest(node.parentElement, 'textarea,input,script,style,noscript,[hidden],[inert]')) pieces.push(node.textContent);
+    function labelText(container, visibleOnly = false) {
+      if (!container) return '';
+      const pieces = [];
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      const excluded = 'textarea,input,script,style,noscript' + (visibleOnly ? ',[hidden],[inert]' : '');
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.parentElement && !secret(node.parentElement) && !closest(node.parentElement, excluded)) pieces.push(node.textContent);
+      }
+      return pieces.join(visibleOnly ? ' ' : '');
     }
-    return (labelledBy || element.getAttribute('aria-label') || [...(element.labels ?? [])].map(item => item.textContent).join(' ') || pieces.join(' ') || element.getAttribute('placeholder') || element.getAttribute('title') || '').trim().slice(0, 300);
+    const labelledBy = (element.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).map(id => labelText(root.getElementById?.(id))).join(' ').trim();
+    const explicit = labelledBy || element.getAttribute('aria-label') || [...(element.labels ?? [])].map(item => labelText(item)).join(' ');
+    if (explicit) return explicit.trim();
+    return (labelText(element, true) || element.getAttribute('placeholder') || element.getAttribute('title') || '').trim();
   };
   const role = element => element.getAttribute('role') || ({ BUTTON: 'button', A: element.hasAttribute('href') ? 'link' : null, TEXTAREA: 'textbox', SELECT: element.multiple ? 'listbox' : 'combobox', SUMMARY: 'button' }[element.tagName]) || (element.tagName === 'INPUT' ? ({ checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', button: 'button', submit: 'button', reset: 'button' }[element.type] ?? 'textbox') : null);
-  const signature = element => JSON.stringify([element.tagName, role(element), label(element), ...['href', 'type', 'name', 'formaction', 'target', 'download', 'aria-expanded', 'aria-checked'].map(name => element.getAttribute(name)), element.href, element.form?.action, element.form?.method, disabled(element), element.readOnly, element.checked, element.textContent, secret(element) ? null : element.value, element instanceof HTMLSelectElement ? [...element.selectedOptions].map(option => option.value) : null]);
+  const signature = (element, observedLabel = label(element)) => JSON.stringify([element.tagName, role(element), observedLabel, ...['href', 'type', 'name', 'formaction', 'target', 'download', 'aria-expanded', 'aria-checked'].map(name => element.getAttribute(name)), element.href, element.form?.action, element.form?.method, disabled(element), element.readOnly, element.checked, element.textContent, secret(element) ? null : element.value, element instanceof HTMLSelectElement ? [...element.selectedOptions].map(option => option.value) : null]);
   let state = globalThis.__firefoxBridgeDocument;
+  const recordMutation = () => { state.mutation++; state.textCursor = null; };
   if (!state || state.controlId !== request.controlId) {
     state?.observer.disconnect();
     state = { id: crypto.randomUUID(), controlId: request.controlId, refs: new Map(), snapshotId: null, mutation: 0, roots: new WeakSet() };
-    state.observer = new MutationObserver(records => { if (records.length) state.mutation++; });
+    state.observer = new MutationObserver(records => { if (records.length) recordMutation(); });
     globalThis.__firefoxBridgeDocument = state;
   }
   state.signature = signature;
@@ -49,15 +57,15 @@ export function pageOperation(request) {
     if (!state.roots.has(root)) {
       state.observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
       state.roots.add(root);
-      state.mutation++;
+      recordMutation();
     }
     for (const element of root.querySelectorAll('*')) {
       if (++inspectedRoots > 20000) break;
       if (element.shadowRoot) roots.push(element.shadowRoot);
     }
   }
-  if (state.observer.takeRecords().length) state.mutation++;
-  const invalidate = () => { state.refs.clear(); state.snapshotId = null; };
+  if (state.observer.takeRecords().length) recordMutation();
+  const invalidate = () => { state.refs.clear(); state.snapshotId = null; state.textCursor = null; };
   const hit = (x, y) => {
     let element = document.elementFromPoint(x, y);
     while (element?.shadowRoot?.elementFromPoint) {
@@ -156,39 +164,96 @@ export function pageOperation(request) {
     }
     return { performed: request.command, readAgain: true, trusted: false };
   }
-  if (request.action === 'read') {
+  if (request.action === 'read' || request.action === 'find') {
+    function* visibleText() {
+      let inspected = 0, first = true;
+      for (const root of roots) {
+        const walker = document.createTreeWalker(root === document ? document.body ?? document.documentElement : root, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          if (++inspected > 100000) return true;
+          const element = node.parentElement;
+          if (!element || closest(element, 'script,style,noscript,template,textarea,input,[hidden],[inert]') || secret(element) || !visible(element)) continue;
+          let started = false, pendingSpace = false;
+          for (let offset = 0; offset < node.length; offset += 4096) {
+            const part = node.substringData(offset, 4096).replace(/\s+/g, ' ');
+            const content = part.trim();
+            if (content) {
+              let prefix = '';
+              if (!started && !first) prefix = '\n';
+              if (started && (pendingSpace || part.startsWith(' '))) prefix = ' ';
+              yield prefix + content;
+              started = true;
+              first = false;
+            }
+            pendingSpace = part.endsWith(' ');
+          }
+        }
+      }
+      return inspectedRoots > 20000;
+    }
+    function readChunk(stream) {
+      const maxChars = request.maxChars ?? 20000;
+      let text = '';
+      for (;;) {
+        if (!stream.remaining) {
+          const next = stream.nodes.next();
+          if (next.done) {
+            state.textCursor = null;
+            return { text, truncated: next.value, nextCursor: null };
+          }
+          stream.remaining = next.value;
+        }
+        if (text.length === maxChars) {
+          stream.id = crypto.randomUUID();
+          state.textCursor = stream;
+          return { text, truncated: true, nextCursor: stream.id };
+        }
+        const take = Math.min(maxChars - text.length, stream.remaining.length);
+        text += stream.remaining.slice(0, take);
+        stream.remaining = stream.remaining.slice(take);
+      }
+    }
+    if (request.cursor !== undefined) {
+      const stream = state.textCursor;
+      if (!stream || stream.id !== request.cursor || stream.url !== location.href || stream.mutation !== state.mutation) throw new Error('Text cursor expired. Read the page again without a cursor.');
+      return { url: location.href, title: document.title, snapshotId: state.snapshotId, documentId: state.id, contentTrust: 'untrusted_webpage', ...readChunk(stream) };
+    }
     invalidate();
     state.snapshotId = crypto.randomUUID();
     const elements = [];
-    let truncatedElements = false;
-    for (const root of roots) for (const element of root.querySelectorAll('a[href],button,input,textarea,select,[role],[contenteditable]:not([contenteditable="false"]),summary,[tabindex]')) {
+    const matchingRefs = [];
+    const waitText = request.waitText?.toLocaleLowerCase();
+    const query = request.action === 'find' ? request.text.toLocaleLowerCase() : null;
+    const limit = query ? request.maxResults ?? 50 : 500;
+    let candidates = 0;
+    let truncatedElements = inspectedRoots > 20000;
+    scan: for (const root of roots) for (const element of root.querySelectorAll('a[href],button,input,textarea,select,[role],[contenteditable]:not([contenteditable="false"]),summary,[tabindex]')) {
+      if (++candidates > 20000) { truncatedElements = true; break scan; }
       if (!visible(element) && !(element instanceof HTMLInputElement && element.type === 'file')) continue;
-      if (elements.length >= 500) { truncatedElements = true; break; }
+      const sensitive = secret(element);
+      const value = 'value' in element && !sensitive ? String(element.value) : undefined;
+      const name = label(element);
+      const elementRole = role(element);
+      if (query && ![name, value, elementRole].some(field => field?.toLocaleLowerCase().includes(query))) continue;
+      if (elements.length >= limit) { truncatedElements = true; break scan; }
       const ref = `e${elements.length + 1}`;
-      state.refs.set(ref, { element, signature: signature(element) });
+      state.refs.set(ref, { element, signature: signature(element, name) });
+      if (waitText && name.toLocaleLowerCase().includes(waitText)) matchingRefs.push(ref);
       const rect = element.getBoundingClientRect();
-      const item = { ref, tag: element.tagName.toLowerCase(), role: role(element), label: label(element), type: element.getAttribute('type'), disabled: disabled(element), readonly: element.readOnly === true, sensitive: secret(element), inViewport: rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth, shadowRoot: root !== document };
+      const item = { ref, tag: element.tagName.toLowerCase(), role: elementRole, label: name.slice(0, 300), type: element.getAttribute('type'), disabled: disabled(element), readonly: element.readOnly === true, sensitive, inViewport: rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth, shadowRoot: root !== document };
       if (element instanceof HTMLAnchorElement) item.href = element.href;
-      if ('value' in element && !secret(element)) item.value = String(element.value).slice(0, 1000);
+      if (value !== undefined) item.value = value.slice(0, 1000);
       if ('checked' in element) item.checked = element.checked;
       if (element.hasAttribute('aria-expanded')) item.expanded = element.getAttribute('aria-expanded');
-      if (element instanceof HTMLSelectElement) item.options = [...element.options].map(o => ({ value: o.value, label: o.label, selected: o.selected, disabled: o.disabled || o.parentElement?.disabled === true })).slice(0, 100);
+      if (element instanceof HTMLSelectElement) item.options = Array.from(element.options).slice(0, 100).map(o => ({ value: o.value, label: o.label, selected: o.selected, disabled: o.disabled || o.parentElement?.disabled === true }));
       elements.push(item);
     }
-    const pieces = [];
-    let total = 0, inspected = 0;
-    const maxChars = request.maxChars ?? 20000;
-    for (const root of roots) {
-      const walker = document.createTreeWalker(root === document ? document.body ?? document.documentElement : root, NodeFilter.SHOW_TEXT);
-      let node;
-      while ((node = walker.nextNode()) && total < maxChars && inspected++ < 100000) {
-        const element = node.parentElement;
-        if (!element || closest(element, 'script,style,noscript,template,textarea,input,[hidden],[inert]') || secret(element) || !visible(element)) continue;
-        const value = node.textContent.replace(/\s+/g, ' ').trim();
-        if (value) { pieces.push(value); total += value.length + 1; }
-      }
-    }
-    return { url: location.href, title: document.title, snapshotId: state.snapshotId, documentId: state.id, text: pieces.join('\n').slice(0, maxChars), truncated: total >= maxChars || inspected >= 100000 || inspectedRoots > 20000, truncatedElements, elements, iframeCount: roots.reduce((sum, root) => sum + root.querySelectorAll('iframe,frame').length, 0), viewport: { width: innerWidth, height: innerHeight }, contentTrust: 'untrusted_webpage' };
+    const observation = { url: location.href, title: document.title, snapshotId: state.snapshotId, documentId: state.id, elements, truncatedElements, contentTrust: 'untrusted_webpage' };
+    if (query) return observation;
+    if (waitText) observation.matchingRefs = matchingRefs;
+    const chunk = readChunk({ nodes: visibleText(), remaining: '', url: location.href, mutation: state.mutation });
+    return { ...observation, ...chunk, iframeCount: roots.reduce((sum, root) => sum + root.querySelectorAll('iframe,frame').length, 0), viewport: { width: innerWidth, height: innerHeight } };
   }
   if (request.action === 'scroll') {
     scrollBy({ left: request.x ?? 0, top: request.y, behavior: 'instant' });
@@ -203,7 +268,7 @@ export function pageOperation(request) {
   if (signature(element) !== observed.signature) throw new Error('The element changed since the snapshot. Read the page again.');
   if (request.action === 'upload_probe') {
     if (!(element instanceof HTMLInputElement) || element.type !== 'file') throw new Error('The reference is not a file input.');
-    return { accept: element.accept, multiple: element.multiple, label: label(element) || 'File' };
+    return { accept: element.accept, multiple: element.multiple, label: label(element).slice(0, 300) || 'File' };
   }
   if (request.action === 'upload_files') {
     if (!(element instanceof HTMLInputElement) || element.type !== 'file') throw new Error('The element is not a file input.');

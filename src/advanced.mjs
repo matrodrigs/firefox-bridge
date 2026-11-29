@@ -169,10 +169,7 @@ export function createAdvanced({ browser, policy, managed, getTab, verify, page,
     const target = await getTab(args.tabId, name === 'firefox_media' && args.action !== 'inspect' ? ['read', 'interact'] : ['read'], args.frameId ?? 0);
     if (name === 'firefox_context') return page(target, 'context');
     if (name === 'firefox_media') return page(target, 'media', { command: args.action, index: args.index, time: args.time });
-    if (name === 'firefox_find') {
-      const result = await page(target, 'read', { maxChars: 50000 });
-      return { url: result.url, snapshotId: result.snapshotId, frameId: result.frameId, elements: result.elements.filter(e => [e.label, e.value, e.role].some(v => String(v ?? '').toLocaleLowerCase().includes(args.text.toLocaleLowerCase()))) };
-    }
+    if (name === 'firefox_find') return page(target, 'find', args);
     throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool.');
   }
 

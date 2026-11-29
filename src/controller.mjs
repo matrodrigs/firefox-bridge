@@ -127,7 +127,7 @@ export function createController(browser, { defaults = {} } = {}) {
 
   async function page(target, action, args = {}) {
     await verify(target);
-    const mutating = !['read', 'context', 'geometry', 'upload_probe'].includes(action) && !(action === 'media' && args.command === 'inspect');
+    const mutating = !['read', 'find', 'context', 'geometry', 'upload_probe'].includes(action) && !(action === 'media' && args.command === 'inspect');
     const executionError = error => {
       const cause = String(error?.message ?? error ?? 'The operation did not return a valid result.').slice(0, 2000);
       return new BridgeError(mutating ? 'ACTION_OUTCOME_UNCERTAIN' : 'PAGE_ERROR', mutating ? `The action may have taken effect. Inspect the tab before repeating it. Cause: ${cause}` : cause, { cause, ...(error?.code ? { causeCode: error.code } : {}) });
@@ -235,17 +235,20 @@ export function createController(browser, { defaults = {} } = {}) {
       const target = await getTab(args.tabId, ['read'], args.frameId ?? 0);
       const until = Date.now() + (args.timeoutMs ?? 5000);
       for (;;) {
-        const result = await page(target, 'read', { maxChars: 50000 });
-        const matches = result.elements.filter(item => (!args.role || item.role === args.role) && (!args.text || String(item.label ?? '').toLocaleLowerCase().includes(args.text.toLocaleLowerCase())));
+        const { matchingRefs, ...result } = await page(target, 'read', { maxChars: 50000, waitText: args.text });
+        const labelMatches = new Set(matchingRefs);
+        const matches = result.elements.filter(item => (!args.role || item.role === args.role) && (!args.text || labelMatches.has(item.ref)));
         const found = matches.length > 0 || (!args.role && result.text.toLocaleLowerCase().includes(args.text.toLocaleLowerCase()));
-        if ((args.state === 'absent') !== found) return { ...result, matches, conditionMet: true };
+        const incomplete = result.truncatedElements || (!args.role && result.truncated);
+        if (args.state === 'absent' ? !found && !incomplete : found) return { ...result, matches, conditionMet: true };
+        if (Date.now() >= until && !found && incomplete) throw new BridgeError('OBSERVATION_INCOMPLETE', 'The page exceeded the observation limits. Inspect the relevant frame or use firefox_find for a specific control.');
         if (Date.now() >= until) throw new BridgeError('WAIT_TIMEOUT', 'The condition was not observed before the timeout. Inspect the page before repeating an action.');
         await new Promise(resolve => setTimeout(resolve, 100));
       }
     }
     const capabilities = name === 'firefox_read_page' ? ['read'] : name === 'firefox_screenshot' ? ['read', 'capture'] : name === 'firefox_tab_action' ? ['read', 'interact', ...(args.action === 'reload' ? ['navigate'] : [])] : ['read', 'interact'];
     const target = await getTab(args.tabId, capabilities, args.frameId ?? 0);
-    if (name === 'firefox_read_page') return page(target, 'read', { maxChars: args.maxChars ?? 20000 });
+    if (name === 'firefox_read_page') return page(target, 'read', { maxChars: args.maxChars ?? 20000, cursor: args.cursor });
     if (name === 'firefox_screenshot') {
       const before = await frameSignature(args.tabId, target.ticket.origin);
       const geometry = await page(target, 'geometry');
@@ -253,10 +256,11 @@ export function createController(browser, { defaults = {} } = {}) {
       const dataUrl = await browser.tabs.captureTab(args.tabId, { format: 'png' });
       await verify(target);
       const after = await frameSignature(args.tabId, target.ticket.origin);
+      await verify(target);
       if (before !== after) throw new BridgeError('NAVIGATION_CHANGED', 'Frames changed during capture.');
       if (dataUrl.length > 6_990_500) throw new BridgeError('IMAGE_TOO_LARGE', 'The screenshot exceeds 5 MiB. Reduce the zoom or window size.');
       const imageData = dataUrl.split(',')[1];
-      return { image: { mimeType: 'image/png', data: imageData }, url: target.tab.url, ...advanced.recordScreenshot(args.tabId, geometry, imageData) };
+      return { image: { mimeType: 'image/png', data: imageData }, tabId: args.tabId, url: target.tab.url, contentTrust: 'untrusted_webpage', ...advanced.recordScreenshot(args.tabId, geometry, imageData) };
     }
     if (name === 'firefox_tab_action') {
       await verify(target);
