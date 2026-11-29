@@ -20,7 +20,7 @@ Install [Fox Bridge from Firefox Add-ons](https://addons.mozilla.org/firefox/add
 3. Open **Fox Bridge** in the Firefox toolbar, or use `Ctrl+Shift+Y` for its sidebar.
 4. Enable access and review the site permissions.
 
-The runtime ZIP contains the compiled bridge. For a build from this checkout, follow [Contributing](../CONTRIBUTING.md) and load the extension built from the same source. Development and release builds can have different protocol versions even when their displayed version matches.
+The runtime ZIP contains the compiled bridge. For a build from this checkout, follow [Contributing](../CONTRIBUTING.md) and load the extension built from the same source. Fox Bridge 0.2.0 requires local runtime 0.2.0. Rerun setup after upgrading from 0.1.0.
 
 ## Connect a client
 
@@ -28,7 +28,7 @@ The runtime ZIP contains the compiled bridge. For a build from this checkout, fo
 
 After running `install-codex.cmd`, select **Firefox Bridge** in Codex. If the tools do not appear in an existing chat, open a new chat. If the installer cannot find Codex CLI, set `CODEX_CLI_PATH` to its executable path.
 
-The development helper can run from a checkout or extracted build outside the user profile. It registers a copy of `plugin.json`, `mcp.json`, `dist/mcp.cjs`, and `dist/broker.cjs` under `%USERPROFILE%/.agents/plugins/firefox-bridge-builds/<hash>/`. Rerunning it reuses a matching build and refreshes a same-version plugin cache containing outdated or extra files. The Firefox native host still uses the permanent installation folder.
+The 0.2.0 helper can run from a checkout or extracted build outside the user profile. It registers a copy of `plugin.json`, `mcp.json`, `dist/mcp.cjs`, and `dist/broker.cjs` under `%USERPROFILE%/.agents/plugins/firefox-bridge-builds/<hash>/`. Rerunning it reuses a matching build and refreshes a same-version plugin cache containing outdated or extra files. The Firefox native host still uses the permanent installation folder.
 
 For a plain MCP registration instead of the plugin, run:
 

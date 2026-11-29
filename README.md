@@ -10,7 +10,7 @@ You need **Firefox 142+**, **Node.js 22+**, and an MCP client that supports loca
 
 1. Install [Fox Bridge from Firefox Add-ons](https://addons.mozilla.org/firefox/addon/fox-bridge/).
 2. Download `Firefox-Bridge-<version>.zip` from the [matching release](https://github.com/matrodrigs/firefox-bridge/releases) and extract it to a permanent folder.
-3. For Codex on Windows, run `install-codex.cmd` from a folder inside your user profile. For other clients, run `setup.cmd` on Windows or `node scripts/setup.mjs` on Linux/macOS, then [configure the client](docs/installation.md#connect-a-client).
+3. For Codex on Windows, run `install-codex.cmd` from the extracted folder. For other clients, run `setup.cmd` on Windows or `node scripts/setup.mjs` on Linux/macOS, then [configure the client](docs/installation.md#connect-a-client).
 4. Open **Fox Bridge** in Firefox, review site permissions, and enable access.
 
 > Open the report in a background tab and summarize it. Keep my current tab selected.

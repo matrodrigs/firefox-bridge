@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Fox Bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local browser control and debugging through the Model Context Protocol.",
   "browser_specific_settings": {
     "gecko": {

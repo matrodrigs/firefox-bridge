@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-11-29
 
 - Continue long page reads with a text cursor, find controls beyond the first snapshot, and distinguish incomplete observations from confirmed absence.
 - Request only missing site permissions and expire abandoned requests while the panel is closed.
 - Invalidate references when a tab is released. Report lost RPC responses and resource discovery failures to the MCP client.
 - Report the created tab ID when navigation is interrupted. Match full control names and ordinary field values while keeping returned previews short.
 - Stage only the four runtime plugin files for Codex and replace same-version caches containing extra files.
-- The development extension and local runtime use protocol 3 and must be updated together.
+- Update the extension and the local runtime to 0.2.0 together. This version uses protocol 3.
 
 ## 0.1.0 — 2026-11-09
 

@@ -2,7 +2,7 @@
 
 ## MCP tools
 
-This reference describes the development checkout. MCP tool discovery returns the schemas supported by the installed build. Use `tabId` to target an authorized tab, including a background tab. Optional `frameId` selects a frame within it. Omitting `frameId` selects the top document.
+This reference describes Firefox Bridge 0.2.0. MCP tool discovery returns the schemas supported by the installed build. Use `tabId` to target an authorized tab, including a background tab. Optional `frameId` selects a frame within it. Omitting `frameId` selects the top document.
 
 | Tool | Purpose |
 | --- | --- |

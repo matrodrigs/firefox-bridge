@@ -1,9 +1,11 @@
+import { VERSION } from '../src/version.mjs';
+
 export function mockBrowser() {
   const storage = {};
   const tabs = new Map([[1, { id: 1, windowId: 1, url: 'https://allowed.test/page', title: 'Allowed', active: true, status: 'complete', incognito: false }], [2, { id: 2, windowId: 1, url: 'https://private.test/secret', title: 'Secret', status: 'complete', incognito: false }]]);
   const event = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn); } });
   const browser = {
-    runtime: { id: 'test@local', getManifest: () => ({ version: '0.1.0' }), getURL: path => `moz-extension://abc/${path}` },
+    runtime: { id: 'test@local', getManifest: () => ({ version: VERSION }), getURL: path => `moz-extension://abc/${path}` },
     storage: { local: { async get(keys) { return Object.fromEntries(keys.map(k => [k, storage[k]])); }, async set(value) { Object.assign(storage, structuredClone(value)); } } },
     browserAction: { async setBadgeText() {} },
     permissions: { async contains() { return true; } },
