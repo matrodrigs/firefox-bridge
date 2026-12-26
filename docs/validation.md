@@ -1,5 +1,22 @@
 # Validation
 
+## Version 0.3.0, 2026-12-26
+
+Validation used Windows, Node.js 26.15.1, and Firefox 162.0.2. Browser checks used isolated profiles and synthetic websites.
+
+- `npm run check` passed the build, syntax checks for 35 JavaScript modules, strict TypeScript checks, Oxlint, Oxfmt, Knip, and 214 tests, including 26 panel tests. Extension lint reported zero errors, warnings, and notices.
+- `npm run test:firefox` passed 59 checks across five workflows. The fixtures included authorized and blocked redirects, same-document console preservation, passive diagnosis, inner scrolling, incremental reads, replacement controls and synthetic file drops. The 17 MCP/native-host checks included a hidden multi-file input, a stale snapshot, and a two-file upload with one binary file larger than 6 MiB. The receiving page verified every byte and one input/change sequence.
+- The debugging fixture captured a module import failure after reloading without cache. It included a cross-origin script with HTTP status 200. The check covers the fixture's timing. The earliest scripts on other pages may still run before capture resumes.
+- `npm run preview` passed 20 light and dark panel cases in English and Brazilian Portuguese at widths from 320 to 800 pixels. At 420 pixels wide, the main view measured 358 pixels high with no activity and 412 with two tabs, active recording and a transfer at 64%. All cases fit the capture area. Opening and closing upload help preserved the layout height.
+- A separate isolated Firefox probe loaded the built panel in three extension tabs with synthetic background responses and real Firefox storage. Language changes reached the open views and persisted in a new view. A focused permission selector and a selected synthetic file survived the change. Returning to automatic mode restored the Firefox locale.
+- Panel regression tests cover keyboard navigation, dismissing upload help before leaving settings, translating active errors and preserving the expanded tab list across an interval with no controlled tabs.
+- Review regressions cover a release during navigation, authorization after a redirect, stopping work queued in the broker, recorder cleanup on cross-origin commits, expired references after route changes, duplicate control identities, nested sensitive labels and a failed audit write after delivery.
+- The documentation review checked local links and heading anchors across 12 Markdown files. The 33 tools in the reference matched the MCP catalog, and every documented npm script was present in the project manifest.
+- The packaged runtime passed syntax checks on Node.js 22.0.0. Its diagnostics ran in an unconfigured test environment and the packaged MCP server listed all 33 tools. Installation in a personal profile was outside this test.
+- `npm audit --omit=dev` reported zero production vulnerabilities. The full audit reported 13 development findings under `web-ext` (10 high, 3 moderate). Forcing incompatible parser dependencies broke extension lint in a separate test installation.
+
+Version 0.3.0 uses protocol 4. These checks cover the release source and local build. They exclude Mozilla signing, permanent installation of the signed 0.3.0 extension and the user’s existing Firefox profile.
+
 ## Development audit, 2026-11-29
 
 The working tree was reviewed against the behavioral specification across the MCP catalog, extension panel, page and frame operations, debugging, file transfers, native messaging, broker recovery, and packaging. Validation used Windows, Node.js 24.15.0, and Firefox 161.0 with isolated profiles and synthetic sites.
