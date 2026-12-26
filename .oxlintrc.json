@@ -1,0 +1,39 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2024": true
+  },
+  "globals": {
+    "browser": "readonly"
+  },
+  "rules": {
+    "no-undef": "error",
+    "curly": ["error", "all"],
+    "no-empty": [
+      "error",
+      {
+        "allowEmptyCatch": true
+      }
+    ],
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "caughtErrors": "none"
+      }
+    ]
+  },
+  "ignorePatterns": [
+    "extension/background.js",
+    "extension/panel.js",
+    "dist/**",
+    "artifacts/**",
+    "test-artifacts/**"
+  ]
+}

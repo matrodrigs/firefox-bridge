@@ -3,7 +3,7 @@ Original application code: see LICENSE.
 
 
 ========================================================================
-@modelcontextprotocol/sdk 1.32.1
+@modelcontextprotocol/sdk 1.32.3
 License: MIT
 
 MIT License

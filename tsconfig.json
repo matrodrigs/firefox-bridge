@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "target": "ES2023",
+    "module": "NodeNext",
+    "resolveJsonModule": true,
+    "types": ["node", "firefox-webext-browser"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "skipLibCheck": false,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["src/**/*.ts", "src/contract.mjs"]
+}
