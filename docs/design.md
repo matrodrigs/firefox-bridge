@@ -1,35 +1,45 @@
 # Interface design
 
-The extension panel is a compact control surface for connection status, access, and pending decisions. It uses English throughout. Connection setup details belong in the installation guide; normal use requires no key field or reconnection form.
+The main panel keeps connection status, access and pending decisions visible. The gear opens a separate **Settings** view. Both views use the same language and light or dark theme.
 
 ## Information order
 
-1. Product identity and a plain-language connection status.
-2. Access state with one primary enable/pause action.
-3. Pending access and file requests, shown only when needed.
-4. Controlled-tab count and release action, shown only when applicable.
-5. Expandable site access, browser features, and recent activity.
-6. Help and version information.
+1. Product identity, connection status and the **Settings** gear.
+2. A short illustrated bridge banner with the access state and one primary **Enable** or **Pause** action.
+3. Connection help when needed, then pending access and file requests.
+4. The full current origin, **Block this site** and one row each for **Browsing**, **Debugging** and **Uploads**.
+5. A collapsed summary of tabs in use, with recording status and upload percentage when active. Expand it to see the operation, transfer progress and recording controls for each tab.
 
-Keep exceptional setup assistance in the disconnected/error state. Routine connection is automatic. The retry control is a recovery option rather than a required step in normal use.
+Connection is automatic. Offer setup help and retry only when connection recovery is needed.
+
+## Settings
+
+Lead with **Panel language**. Follow it with expandable sections for **Site access**, **Browser features**, **Keyboard shortcuts** and **Recent activity**. Keep help and version information in the footer. The back button and **Esc** return to the main panel. A shortcut editor or an open popover handles **Esc** first.
+
+The default **Automatic (Firefox)** setting follows Firefox's locale selection from `extension/_locales` with English as the fallback. Offer **Português (Brasil)** and **English** in their own languages. Translate visible text, shortcut descriptions and accessible names together. Preserve site addresses, file names and the assistant's stated reason in their original form.
 
 ## Visual system
 
-Use the system font and the semantic custom properties in `extension/panel.css`. Neutral ink and muted text establish hierarchy; the green accent identifies actions and successful connection. The access summary uses a subtle filled surface, while settings are separated with spacing and rules. Preserve corresponding light and dark colors when adding states.
+Use the system font and the semantic custom properties in `extension/panel.css`. The green connection indicator describes the local transport. The illustrated access summary shows whether the assistant can act. Keep both states readable independently, including when connected and paused. Preserve corresponding light and dark colors when adding states.
 
-The layout remains one column from a narrow popup/sidebar to the wider options page. Permission controls use two columns in narrow panels and four when there is room. Long origins wrap rather than being truncated; the full scheme, host, and port are relevant to the decision.
+The layout remains one column from a narrow popup or sidebar to the wider options page. Each current-site row pairs a label with its selector. Settings can show defaults side by side and site rules in up to four columns when space permits. Long origins wrap so the scheme, host and port remain visible.
 
-The local SVG mark is independent project artwork. It must remain legible at toolbar size and must not imply Mozilla or OpenAI endorsement.
+The Serra icon in `extension/icon.svg` shows a suspension bridge against a mountain landscape. At 24 pixels and below it hides the fine cables, hills and reflections and thickens the main cable. Check the mark at 16, 24 and 32 pixels on both toolbar themes. Keep the artwork independent of Mozilla and OpenAI branding.
 
 ## Interaction and accessibility
 
 - Prefer native controls and expandable sections. Keep explicit labels for permission selectors and file inputs.
-- Preserve visible keyboard focus and text status messages; color alone must not communicate connection, authorization, or failure.
-- Keep polling from replacing a focused control or clearing a chosen file. Restore focus only when the same logical control remains active.
-- Name actions by their effect. Removing a site rule restores the default, which can permit access; it does not always revoke it.
+- Preserve visible keyboard focus. Use text alongside color to identify connection state, access and failures.
+- Preserve selected files when opening settings or changing the panel language. Keep focus and the expanded state of the tabs list stable during activity updates. Coalesce notifications and poll for changes when visible.
+- Show recording type, remaining time and any child frame next to its stop button. Keep **Stop all** separate from releasing control of tabs. Show **Release all** only for multiple tabs.
+- Show upload stage, file count and percentage while a transfer runs. Keep local paths and file contents out of the activity list.
+- Provide keyboard shortcut editors for opening the sidebar and popup. Select one, press a key combination, or use **Esc** to cancel and **Backspace** to clear. **Reset** restores the Firefox manifest default. Show conflicts and save failures inline.
+- Name actions by their effect. Removing a site rule restores the default, which can permit access.
+- Tie current-site actions to both the displayed origin and tab. Hide stale controls immediately when the tab or site changes and ignore older responses. Show the inherited decision in the default option. **Edit rule** opens the blocked site's controls in **Settings → Site access**.
 - Attribute access-request reasons to the requesting agent. Display the exact origin and requested capability beside the decision.
-- File attachment confirms a transfer to a particular page. Preserve the file size limit and explain that the site can send a file immediately after attachment.
+- Put an information button beside **Uploads** in the current site, global defaults, and site rules. The popover explains which files the assistant can attach and that a site can send them immediately. Keep this explanation visible in pending upload permission requests.
+- Offer **Allow**, **Ask** and **Block** for the global upload default. An explicit per-site rule overrides the default. The manual picker accepts up to ten files totaling 25 MiB, the same limit as direct uploads.
 
 ## Review
 
-Check a narrow panel, wider options page, light and dark themes, long origins, empty states, pending requests, disconnected state, and keyboard navigation. Automated panel behavior tests do not establish full screen-reader or visual accessibility certification. Record only the manual and automated checks actually performed for a release.
+Run `npm run preview` after building the panel. Check both views in English and Brazilian Portuguese, narrow panels, the wider options page, light and dark themes, long origins, empty states, pending requests, collapsed and expanded activity, connection failures and keyboard navigation. Automated panel behavior tests do not establish full screen-reader or visual accessibility certification. Record only the manual and automated checks actually performed for a release.
