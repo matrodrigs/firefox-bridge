@@ -1,3 +1,6 @@
 {
-  "defaultBrowse": "allow"
+  "enabled": true,
+  "defaultBrowse": "allow",
+  "defaultDebug": "allow",
+  "defaultUpload": "allow"
 }

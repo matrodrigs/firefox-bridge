@@ -1,77 +1,666 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Fox Bridge</title>
-  <link rel="stylesheet" href="panel.css">
-  <script src="panel.js" defer></script>
-</head>
-<body>
-  <main>
-    <header class="masthead">
-      <img src="icon.svg" width="40" height="40" alt="">
-      <div><h1>Fox Bridge</h1><p id="connection-state" class="connection-state" role="status">Connecting…</p></div>
-    </header>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1"
+    />
+    <title>Fox Bridge</title>
+    <link
+      rel="stylesheet"
+      href="panel.css"
+    />
+    <script
+      src="panel.js"
+      defer
+    ></script>
+  </head>
+  <body>
+    <main>
+      <div
+        id="notice"
+        class="notice"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+      <div id="home-view">
+        <header class="masthead">
+          <img
+            src="icon.svg"
+            width="29"
+            height="29"
+            alt=""
+          />
+          <h1>Fox Bridge</h1>
+          <p
+            id="connection-state"
+            class="connection-state"
+            role="status"
+          >
+            Connecting…
+          </p>
+          <button
+            type="button"
+            id="open-settings"
+            class="icon-button"
+            data-label="settings"
+            title="Settings"
+            aria-controls="settings-view"
+          >
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                d="m10 2-1 2.4-2 .9-2.5-.7L2.4 8 4 10v3.8L2.4 16l2.1 3.5 2.5-.8 2 .9 1 2.4h4l1-2.4 2-.9 2.5.8 2.1-3.5-1.6-2.2V10l1.6-2-2.1-3.4-2.5.7-2-.9L14 2Z"
+              />
+              <circle
+                cx="12"
+                cy="12"
+                r="3.4"
+              />
+            </svg>
+          </button>
+        </header>
 
-    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-    <section class="access-bar" aria-label="Browser access">
-      <div><h2 id="access-status">Loading…</h2><p id="access-detail">Checking browser access.</p></div>
-      <button id="toggle-access" type="button" disabled>Enable</button>
-    </section>
-    <div id="connection-help" class="connection-help" hidden>
-      <p id="connection-error"></p>
-      <div class="inline-actions"><button id="retry-connection" class="quiet" type="button">Retry connection</button><a href="https://github.com/matrodrigs/firefox-bridge/blob/main/docs/installation.md" target="_blank" rel="noopener noreferrer">Setup guide</a></div>
-    </div>
+        <section
+          class="access-bar"
+          data-label="access"
+        >
+          <h2 id="access-status">Browser access</h2>
 
-    <section id="pending-section" class="requests" aria-labelledby="pending-heading" hidden>
-      <div class="section-heading"><h2 id="pending-heading">Requests</h2><span id="pending-count" class="count"></span></div>
-      <div id="pending-list"></div>
-    </section>
-    <section id="upload-section" class="requests" aria-labelledby="upload-heading" hidden>
-      <h2 id="upload-heading">Attach files</h2>
-      <div id="upload-list"></div>
-    </section>
+          <button
+            id="toggle-access"
+            type="button"
+            disabled
+          >
+            Enable
+          </button>
+        </section>
+        <div
+          id="connection-help"
+          class="connection-help"
+          hidden
+        >
+          <p id="connection-error"></p>
+          <div class="inline-actions">
+            <button
+              id="retry-connection"
+              class="quiet"
+              type="button"
+              data-text="retry"
+            >
+              Retry connection</button
+            ><a
+              href="https://github.com/matrodrigs/firefox-bridge/blob/main/docs/installation.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-text="setup"
+              >Setup guide</a
+            >
+          </div>
+        </div>
 
-    <section id="managed-section" class="managed-row" aria-label="Controlled tabs" hidden>
-      <span id="managed-description"></span><button id="release-all" class="quiet" type="button" disabled>Release</button>
-    </section>
+        <section
+          id="pending-section"
+          class="requests"
+          aria-labelledby="pending-heading"
+          hidden
+        >
+          <div class="section-heading">
+            <h2
+              id="pending-heading"
+              data-text="requests"
+            >
+              Requests
+            </h2>
+            <span
+              id="pending-count"
+              class="count"
+            ></span>
+          </div>
+          <div id="pending-list"></div>
+        </section>
+        <section
+          id="upload-section"
+          class="requests"
+          aria-labelledby="upload-heading"
+          hidden
+        >
+          <h2
+            id="upload-heading"
+            data-text="attachFiles"
+          >
+            Attach files
+          </h2>
+          <div id="upload-list"></div>
+        </section>
 
-    <details id="sites-section" class="settings-section">
-      <summary><span>Site access</span><span id="site-summary" class="summary-value"></span></summary>
-      <div class="details-content">
-        <label for="default-browse">Default access</label>
-        <select id="default-browse"><option value="allow">Allow all sites</option><option value="ask">Ask for each site</option></select>
-        <p class="hint">Site rules override this default. File transfers and debugging have separate permissions.</p>
-        <div class="section-heading rules-heading"><h2>Site rules</h2><span id="site-count" class="count">0</span></div>
-        <div id="sites-list"></div>
-        <details id="add-site" class="add-site"><summary>Add a site</summary>
-          <form id="site-form">
-            <label for="site-url">Site address</label>
-            <input id="site-url" type="url" placeholder="https://example.com" autocomplete="off" required>
-            <button id="use-current" class="quiet" type="button" hidden>Use current site</button>
-            <label for="site-decision">Access</label><select id="site-decision"><option value="allow">Allow</option><option value="block">Block</option><option value="ask">Ask</option></select>
-            <button type="submit">Save rule</button>
-          </form>
+        <section
+          id="current-site"
+          aria-labelledby="current-origin"
+          hidden
+        >
+          <div class="section-heading">
+            <span
+              class="eyebrow"
+              data-text="currentSite"
+              >Current site</span
+            >
+            <button
+              id="current-action"
+              type="button"
+              class="danger"
+            >
+              Block this site
+            </button>
+          </div>
+          <div class="origin-heading">
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <circle
+                cx="12"
+                cy="12"
+                r="9"
+              />
+              <ellipse
+                cx="12"
+                cy="12"
+                rx="4"
+                ry="9"
+              />
+              <path d="M3 12h18" />
+            </svg>
+            <h2
+              id="current-origin"
+              class="site-origin"
+            ></h2>
+            <span
+              id="current-blocked"
+              hidden
+              data-text="blocked"
+              >Blocked</span
+            >
+          </div>
+          <div
+            id="quick-settings"
+            class="quick-permissions"
+          ></div>
+        </section>
+
+        <details
+          id="managed-section"
+          data-label="controlledTabs"
+          hidden
+        >
+          <summary class="managed-row">
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M8 4h10a2 2 0 0 1 2 2v10" />
+              <rect
+                x="3"
+                y="8"
+                width="13"
+                height="12"
+                rx="2"
+              />
+            </svg>
+            <span id="managed-description"></span>
+            <span
+              id="recording-summary"
+              data-text="recording"
+              hidden
+              >Recording</span
+            >
+            <span
+              id="upload-summary"
+              role="img"
+              hidden
+            >
+              <svg
+                class="symbol"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M12 20V4M5 11l7-7 7 7" /></svg
+              ><span></span>
+            </span>
+          </summary>
+          <div id="managed-list"></div>
+          <div class="managed-actions">
+            <div
+              id="recordings-section"
+              data-label="recordings"
+              hidden
+            >
+              <span
+                id="recordings-description"
+                class="sr-only"
+                role="status"
+              ></span>
+              <button
+                id="stop-recordings"
+                type="button"
+                class="danger"
+                data-label="stopAllLabel"
+                data-text="stopAll"
+                aria-describedby="recordings-description"
+              >
+                Stop all
+              </button>
+            </div>
+            <button
+              id="release-all"
+              class="quiet"
+              type="button"
+              data-text="releaseAll"
+              disabled
+            >
+              Release all
+            </button>
+          </div>
         </details>
       </div>
-    </details>
+      <div
+        id="settings-view"
+        hidden
+      >
+        <header class="settings-heading">
+          <button
+            id="close-settings"
+            type="button"
+            class="icon-button"
+            data-label="back"
+            title="Back"
+            aria-controls="home-view"
+          >
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M20 12H4m7-7-7 7 7 7" />
+            </svg>
+          </button>
+          <h1 data-text="settings">Settings</h1>
+        </header>
+        <button
+          id="return-to-requests"
+          class="secondary"
+          type="button"
+          hidden
+        ></button>
+        <fieldset class="language-picker">
+          <legend>
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <circle
+                cx="12"
+                cy="12"
+                r="9"
+              />
+              <ellipse
+                cx="12"
+                cy="12"
+                rx="4"
+                ry="9"
+              />
+              <path d="M3 12h18" /></svg
+            ><span data-text="panelLanguage">Panel language</span>
+          </legend>
+          <div class="language-options">
+            <label
+              ><input
+                type="radio"
+                name="panel-language"
+                value="auto"
+                checked
+              /><span data-text="automaticLanguage">Automatic (Firefox)</span></label
+            >
+            <label
+              ><input
+                type="radio"
+                name="panel-language"
+                value="pt-BR"
+              /><span lang="pt-BR">Português (Brasil)</span></label
+            >
+            <label
+              ><input
+                type="radio"
+                name="panel-language"
+                value="en"
+              /><span lang="en">English</span></label
+            >
+          </div>
+          <p
+            id="language-error"
+            role="status"
+            hidden
+          ></p>
+        </fieldset>
+        <details
+          id="sites-section"
+          class="settings-section"
+        >
+          <summary>
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M12 2.5 20 6v5c0 5-4 8-8 10.5C8 19 4 16 4 11V6z" />
+              <path d="m8.5 11.5 2.5 2.6 4.5-4.7" />
+            </svg>
+            <span data-text="siteAccess">Site access</span
+            ><span
+              id="site-summary"
+              class="summary-value"
+            ></span>
+          </summary>
+          <div class="details-content">
+            <h2 data-text="globalDefaults">Defaults for all sites</h2>
+            <div class="capability-grid main-permissions">
+              <label
+                ><span data-text="browse">Browsing</span
+                ><select id="default-browse">
+                  <option value="allow">Allow</option>
+                  <option value="ask">Ask</option>
+                </select></label
+              >
+              <label
+                ><span data-text="debug">Debugging</span
+                ><select id="default-debug">
+                  <option value="allow">Allow</option>
+                  <option value="ask">Ask</option>
+                </select></label
+              >
+              <div class="upload-field">
+                <div class="field-title">
+                  <label
+                    for="default-upload"
+                    data-text="upload"
+                    >Uploads</label
+                  >
+                  <button
+                    type="button"
+                    class="info-button"
+                    popovertarget="upload-help"
+                    data-label="aboutUploads"
+                    aria-describedby="upload-help"
+                  >
+                    <svg
+                      class="symbol"
+                      viewBox="0 0 20 20"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="10"
+                        cy="10"
+                        r="8"
+                      />
+                      <path d="M10 9v5" />
+                      <circle
+                        cx="10"
+                        cy="6"
+                        r=".9"
+                        fill="currentColor"
+                        stroke="none"
+                      />
+                    </svg>
+                  </button>
+                </div>
+                <select
+                  id="default-upload"
+                  aria-describedby="upload-help"
+                >
+                  <option value="allow">Allow</option>
+                  <option value="ask">Ask</option>
+                  <option value="block">Block</option>
+                </select>
+              </div>
+            </div>
+            <p
+              class="hint"
+              data-text="siteOverrides"
+            >
+              Site rules override these defaults. Downloads need separate permission.
+            </p>
+            <p
+              class="hint"
+              data-text="debugHelp"
+            ></p>
+            <div class="section-heading rules-heading">
+              <h2 data-text="siteRules">Site rules</h2>
+              <span
+                id="site-count"
+                class="count"
+                >0</span
+              >
+            </div>
+            <div id="sites-list"></div>
+            <details
+              id="add-site"
+              class="add-site"
+            >
+              <summary data-text="addSite">Add a site</summary>
+              <form id="site-form">
+                <label
+                  for="site-url"
+                  data-text="siteAddress"
+                  >Site address</label
+                >
+                <input
+                  id="site-url"
+                  type="url"
+                  placeholder="https://example.com"
+                  autocomplete="off"
+                  required
+                />
+                <button
+                  id="use-current"
+                  class="quiet"
+                  type="button"
+                  hidden
+                  data-text="useCurrent"
+                >
+                  Use current site
+                </button>
+                <label
+                  for="site-decision"
+                  data-text="browse"
+                  >Browsing</label
+                ><select id="site-decision">
+                  <option value="allow">Allow</option>
+                  <option value="block">Block</option>
+                  <option value="ask">Ask</option>
+                </select>
+                <button
+                  type="submit"
+                  data-text="saveRule"
+                >
+                  Save rule
+                </button>
+              </form>
+            </details>
+          </div>
+        </details>
 
-    <details id="features-section" class="settings-section">
-      <summary><span>Browser features</span></summary>
-      <div class="details-content feature-options">
-        <label class="check"><input id="extra-bookmarks" type="checkbox"><span>Bookmarks</span></label>
-        <label class="check"><input id="extra-history" type="checkbox"><span>History</span></label>
-        <label class="check"><input id="extra-downloads" type="checkbox"><span>Downloads</span></label>
-        <label class="check"><input id="extra-tabGroups" type="checkbox"><span>Tab groups</span></label>
+        <details
+          id="features-section"
+          class="settings-section"
+        >
+          <summary>
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
+              <circle
+                cx="9"
+                cy="7"
+                r="3"
+              />
+              <circle
+                cx="15"
+                cy="17"
+                r="3"
+              />
+            </svg>
+            <span data-text="browserFeatures">Browser features</span
+            ><span
+              id="feature-summary"
+              class="summary-value"
+            ></span>
+          </summary>
+          <div class="details-content feature-options">
+            <label class="check"
+              ><input
+                id="extra-bookmarks"
+                type="checkbox"
+              /><span data-text="bookmarks">Bookmarks</span></label
+            >
+            <label class="check"
+              ><input
+                id="extra-history"
+                type="checkbox"
+              /><span data-text="history">History</span></label
+            >
+            <label class="check"
+              ><input
+                id="extra-downloads"
+                type="checkbox"
+              /><span data-text="download">Downloads</span></label
+            >
+            <label class="check"
+              ><input
+                id="extra-tabGroups"
+                type="checkbox"
+              /><span data-text="tabGroups">Tab groups</span></label
+            >
+          </div>
+        </details>
+        <details
+          id="shortcuts-section"
+          class="settings-section"
+        >
+          <summary>
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <rect
+                x="2"
+                y="5"
+                width="20"
+                height="14"
+                rx="2"
+              />
+              <path d="M6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15h8" />
+            </svg>
+            <span data-text="shortcuts">Keyboard shortcuts</span>
+          </summary>
+          <div
+            id="shortcuts"
+            class="details-content"
+          >
+            <p
+              class="hint"
+              data-text="shortcutHelp"
+              id="shortcut-help"
+            ></p>
+            <p
+              role="status"
+              class="hint"
+              id="shortcut-status"
+            ></p>
+          </div>
+        </details>
+        <details
+          id="activity-section"
+          class="settings-section"
+        >
+          <summary>
+            <svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M3 5v5h5M3.5 10a8.8 8.8 0 1 1 1 7M12 7.5v5l3 2" />
+            </svg>
+            <span data-text="recentActivity">Recent activity</span>
+          </summary>
+          <div class="details-content">
+            <ol
+              id="audit-list"
+              class="audit"
+            ></ol>
+          </div>
+        </details>
+
+        <footer>
+          <a
+            href="https://github.com/matrodrigs/firefox-bridge/blob/main/docs/installation.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            ><span data-text="help">Help &amp; setup</span
+            ><svg
+              class="symbol"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M6 18 18 6M7 6h11v11" /></svg></a
+          ><span id="version"></span>
+        </footer>
       </div>
-    </details>
-    <details id="activity-section" class="settings-section">
-      <summary><span>Recent activity</span></summary>
-      <div class="details-content"><ol id="audit-list" class="audit"></ol></div>
-    </details>
-
-    <footer><a href="https://github.com/matrodrigs/firefox-bridge/blob/main/docs/installation.md" target="_blank" rel="noopener noreferrer">Help</a><span id="version"></span></footer>
-  </main>
-</body>
+    </main>
+    <template id="permission-icons">
+      <svg
+        class="symbol browse"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <rect
+          x="2.5"
+          y="4"
+          width="19"
+          height="16"
+          rx="2.5"
+        />
+        <path d="M3 9h18M6 6.5h.1M9 6.5h.1" />
+      </svg>
+      <svg
+        class="symbol debug"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path d="m4 5 7 7-7 7m9-1h7" />
+      </svg>
+      <svg
+        class="symbol upload"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path d="M12 15V3m-5 5 5-5 5 5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+      </svg>
+    </template>
+    <p
+      id="upload-help"
+      popover="auto"
+      data-text="uploadHelp"
+    ></p>
+  </body>
 </html>
