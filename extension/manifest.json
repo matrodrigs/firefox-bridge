@@ -2,16 +2,14 @@
   "manifest_version": 2,
   "name": "Fox Bridge",
   "version": "0.2.0",
-  "description": "Local browser control and debugging through the Model Context Protocol.",
+  "description": "__MSG_description__",
+  "default_locale": "en",
   "browser_specific_settings": {
     "gecko": {
       "id": "firefox-bridge@matrodrigs",
       "strict_min_version": "142.0",
       "data_collection_permissions": {
-        "required": [
-          "websiteContent",
-          "browsingActivity"
-        ],
+        "required": ["websiteContent", "browsingActivity"],
         "optional": []
       }
     }
@@ -26,16 +24,9 @@
     "webRequestBlocking",
     "nativeMessaging"
   ],
-  "optional_permissions": [
-    "bookmarks",
-    "history",
-    "downloads",
-    "tabGroups"
-  ],
+  "optional_permissions": ["bookmarks", "history", "downloads", "tabGroups"],
   "background": {
-    "scripts": [
-      "background.js"
-    ],
+    "scripts": ["background.js"],
     "persistent": true
   },
   "browser_action": {
@@ -62,7 +53,10 @@
       "suggested_key": {
         "default": "Ctrl+Shift+Y"
       },
-      "description": "Open Fox Bridge"
+      "description": "__MSG_sidebarCommand__"
+    },
+    "_execute_browser_action": {
+      "description": "__MSG_panelCommand__"
     }
   }
 }
