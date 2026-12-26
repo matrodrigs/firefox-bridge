@@ -1,1 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#203729"/><path d="M16 44V25m32 19V25M16 32a16 16 0 0 1 32 0M12 44h40M32 17v27" fill="none" stroke="#e6f4e8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="18" y1="0" x2="38" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#297b65"/>
+      <stop offset="1" stop-color="#0c433d"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect width="64" height="64" rx="16"/>
+    </clipPath>
+  </defs>
+  <style>
+    @media (max-width: 24px) {
+      .detail { display: none }
+      .bridge { stroke-width: 5 }
+    }
+  </style>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="url(#sky)"/>
+    <circle cx="46" cy="18" r="10.5" fill="#ffe4a0"/>
+    <path d="M0 29 12 20 29 29 39 25 45 26 64 17V45H0Z" fill="#7aba91" class="detail"/>
+    <path d="M0 26 16 31 27 28 34 30 53 23 64 24V45H0Z" fill="#257961" class="detail"/>
+    <path d="M0 31Q17 41 35 34T64 28V64H0Z" fill="#0a453e"/>
+    <path d="M0 44 64 36V64H0Z" fill="#0a3637"/>
+    <path d="M0 36Q9 35 16 22Q27 42 37 13Q43 32 64 28" stroke="#0c5749" stroke-width="7" stroke-linejoin="round" class="detail"/>
+    <g stroke="#f6fff4" stroke-linecap="round" stroke-linejoin="round">
+      <path class="bridge" d="M0 36Q9 35 16 22Q27 42 37 13Q43 32 64 28" stroke-width="3.2"/>
+      <path class="detail" d="M8 34V42M24 31V40M30 29V39M46 26V37M53 28V36" stroke-width="1.65"/>
+      <path d="M16 22V47M37 13V45M0 43 64 35" stroke-width="4.3"/>
+    </g>
+    <path class="detail" d="M21 47H31M46 44H55M29 51H45M26 55H35" stroke="#72cfb1" stroke-width="2.3" stroke-linecap="round"/>
+  </g>
+</svg>
