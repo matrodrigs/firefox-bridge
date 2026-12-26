@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/panel.png" alt="Fox Bridge panel with Pause, Block this site and separate controls for browsing, debugging and uploads" width="420">
+  <img src="docs/assets/panel.png" alt="Fox Bridge panel with Pause, Block this site and separate controls for browsing, debugging and uploads" width="720">
 </p>
 
 ## Quick start
